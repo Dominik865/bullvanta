@@ -276,7 +276,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "Your trading journey starts here.\n\n"
             "Upload a trading screenshot to record a trade.\n\n"
             "COMMANDS:\n"
-            "/profile - View your trading profile\n"
+            "/profile - View your trading profile\n"            "/dashboard - Open trading dashboard\n"
+            "/addtrade - Record a trade manually\n"
+            "/card latest - Generate latest trade card\n"
             "/statistics - View your statistics\n"
             "/setname - Edit your display name\n"
             "/setbio - Edit your trader bio\n"
@@ -710,6 +712,264 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.edit_message_text(
         "⚠️ Unknown trade action. Please upload your screenshot again."
     )
+
+
+# ==========================================================
+# BULLVANTA JOURNAL DASHBOARD, MANUAL ENTRY AND CARD ENGINE
+# ==========================================================
+
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from datetime import timedelta
+
+CARD_BUCKET = "bullvanta-cards"
+CARD_OUTPUT_FOLDER = "/content/bullvanta_cards"
+os.makedirs(CARD_OUTPUT_FOLDER, exist_ok=True)
+
+
+def _card_font(size, bold=False):
+    candidates = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
+        else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf" if bold
+        else "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"
+    ]
+    for candidate in candidates:
+        if os.path.exists(candidate):
+            return ImageFont.truetype(candidate, size=size)
+    return ImageFont.load_default()
+
+
+def render_trade_result_card(trade, display_name, output_path):
+    """Render an original BullVanta black/neon-green/gold trade card."""
+    width, height = 1200, 1500
+    image = Image.new("RGB", (width, height), (7, 11, 13))
+    draw = ImageDraw.Draw(image)
+
+    # Subtle grid and neon frame
+    for x in range(0, width, 80):
+        draw.line((x, 0, x, height), fill=(13, 27, 25), width=1)
+    for y in range(0, height, 80):
+        draw.line((0, y, width, y), fill=(13, 27, 25), width=1)
+    draw.rounded_rectangle((28, 28, width-28, height-28), radius=34,
+                           outline=(30, 235, 130), width=5)
+    draw.rounded_rectangle((43, 43, width-43, height-43), radius=28,
+                           outline=(151, 115, 43), width=2)
+
+    green = (45, 245, 139)
+    gold = (220, 177, 83)
+    white = (240, 245, 242)
+    muted = (145, 163, 156)
+    pnl = float(trade.get("pnl_amount") or 0)
+    positive = pnl > 0
+    pnl_color = green if positive else ((255, 91, 91) if pnl < 0 else gold)
+    direction = (trade.get("direction") or "—").upper()
+
+    # Brand header and original abstract bull mark
+    draw.text((78, 78), "BULLVANTA", font=_card_font(56, True), fill=white)
+    draw.text((82, 145), "TRADING JOURNAL  /  VERIFIED RECORD", font=_card_font(19, True), fill=gold)
+    # Stylised bull-horn emblem (original geometric mark)
+    draw.polygon([(1000, 90), (1090, 65), (1050, 145), (1020, 132)], fill=gold)
+    draw.polygon([(1100, 90), (1010, 65), (1050, 145), (1080, 132)], fill=green)
+    draw.ellipse((1020, 115, 1080, 175), outline=green, width=7)
+
+    draw.line((78, 205, 1122, 205), fill=(54, 82, 69), width=2)
+    draw.text((82, 245), str(trade.get("symbol") or "UNKNOWN").upper(),
+              font=_card_font(74, True), fill=white)
+    dir_color = green if direction == "BUY" else (255, 111, 111)
+    draw.rounded_rectangle((82, 345, 310, 415), radius=18, fill=(20, 38, 32),
+                           outline=dir_color, width=3)
+    draw.text((112, 358), direction, font=_card_font(34, True), fill=dir_color)
+    status = (trade.get("trade_status") or "closed").upper()
+    draw.text((350, 365), status, font=_card_font(25, True), fill=gold)
+
+    draw.text((82, 475), "NET PROFIT / LOSS", font=_card_font(25, True), fill=muted)
+    pnl_text = f"{pnl:+,.2f} {trade.get('currency') or 'USD'}"
+    draw.text((78, 525), pnl_text, font=_card_font(82, True), fill=pnl_color)
+
+    # Details grid
+    details = [
+        ("ENTRY", trade.get("entry_price")),
+        ("EXIT", trade.get("exit_price")),
+        ("STOP LOSS", trade.get("stop_loss")),
+        ("TAKE PROFIT", trade.get("take_profit")),
+        ("POSITION SIZE", trade.get("position_size")),
+        ("R MULTIPLE", trade.get("pnl_r"))
+    ]
+    start_y = 700
+    cell_w, cell_h = 490, 150
+    for index, (label, value) in enumerate(details):
+        col, row = index % 2, index // 2
+        x = 82 + col * 536
+        y = start_y + row * 180
+        draw.rounded_rectangle((x, y, x+cell_w, y+cell_h), radius=20,
+                               fill=(15, 23, 23), outline=(54, 83, 67), width=2)
+        draw.text((x+28, y+22), label, font=_card_font(20, True), fill=gold)
+        shown = "—" if value is None else f"{float(value):,.4f}".rstrip("0").rstrip(".")
+        draw.text((x+28, y+68), shown, font=_card_font(34, True), fill=white)
+
+    date_value = trade.get("closed_at") or trade.get("opened_at") or trade.get("created_at")
+    date_text = str(date_value or "Date unavailable")[:10]
+    draw.line((82, 1285, 1118, 1285), fill=(54, 82, 69), width=2)
+    draw.text((82, 1320), f"TRADER  {str(display_name or 'BULLVANTA TRADER')[:28]}",
+              font=_card_font(25, True), fill=white)
+    draw.text((82, 1370), f"TRADE DATE  {date_text}",
+              font=_card_font(20), fill=muted)
+    draw.text((825, 1370), "BULLVANTA.COM", font=_card_font(20, True), fill=green)
+
+    image.save(output_path, format="PNG", optimize=True)
+    return output_path
+
+
+async def dashboard(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        user_id = register_user(update.effective_user)
+        result = (supabase.table("trades").select("*")
+                  .eq("user_id", user_id).execute())
+        trades = result.data or []
+        closed = [t for t in trades if t.get("trade_status") == "closed"]
+        wins = sum(1 for t in closed if t.get("outcome") == "win")
+        losses = sum(1 for t in closed if t.get("outcome") == "loss")
+        pnl = sum(float(t.get("pnl_amount") or 0) for t in closed)
+        win_rate = (wins / len(closed) * 100) if closed else 0
+        open_count = sum(1 for t in trades if t.get("trade_status") == "open")
+        text = (
+            "🐂 BULLVANTA  |  TRADING DASHBOARD\n\n"
+            f"TOTAL TRADES     {len(trades)}\n"
+            f"OPEN TRADES      {open_count}\n"
+            f"CLOSED TRADES    {len(closed)}\n\n"
+            f"WINS             {wins}\n"
+            f"LOSSES           {losses}\n"
+            f"WIN RATE         {win_rate:.1f}%\n"
+            f"NET P&L           {pnl:,.2f}\n\n"
+            "Choose an action below."
+        )
+        keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton("➕ Record Trade", callback_data="journal:add")],
+            [InlineKeyboardButton("📚 Trade History", callback_data="journal:history"),
+             InlineKeyboardButton("📊 Refresh Dashboard", callback_data="journal:dashboard")],
+        ])
+        await update.effective_message.reply_text(text, reply_markup=keyboard)
+    except Exception as error:
+        print("DASHBOARD ERROR:", repr(error))
+        await update.effective_message.reply_text("❌ Could not load your dashboard.")
+
+
+async def add_trade_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data["pending_manual_trade"] = True
+    await update.effective_message.reply_text(
+        "➕ BULLVANTA MANUAL TRADE ENTRY\n\n"
+        "Send the details in this order, separated by commas:\n"
+        "SYMBOL, BUY/SELL, ENTRY, EXIT, STOP_LOSS, TAKE_PROFIT, SIZE, P&L, CURRENCY\n\n"
+        "Example:\nXAUUSD, BUY, 2300, 2320, 2280, 2340, 0.10, 200, USD\n\n"
+        "Use 0 for an unknown optional number. This creates a CLOSED trade record."
+    )
+
+
+async def save_manual_trade_message(update, context):
+    values = [part.strip() for part in (update.effective_message.text or "").split(",")]
+    if len(values) != 9:
+        await update.effective_message.reply_text(
+            "⚠️ I need exactly 9 comma-separated fields. Please try again."
+        )
+        return
+    symbol, direction = values[0].upper(), values[1].lower()
+    if not re.fullmatch(r"[A-Z0-9._-]{2,20}", symbol) or direction not in ("buy", "sell"):
+        await update.effective_message.reply_text("⚠️ Check the instrument and BUY/SELL direction.")
+        return
+    nums = [clean_number(v) for v in values[2:8]]
+    if any(v is None for v in nums):
+        await update.effective_message.reply_text("⚠️ Numeric fields must contain valid numbers.")
+        return
+    entry, exit_price, stop, target, size, pnl = nums
+    if entry <= 0 or exit_price <= 0 or size < 0:
+        await update.effective_message.reply_text("⚠️ Entry and exit must be above zero; size cannot be negative.")
+        return
+    outcome = "win" if pnl > 0 else ("loss" if pnl < 0 else "breakeven")
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        user_id = register_user(update.effective_user)
+        data = {
+            "user_id": user_id, "symbol": symbol, "direction": direction,
+            "entry_price": entry, "exit_price": exit_price,
+            "stop_loss": stop or None, "take_profit": target or None,
+            "position_size": size or None, "pnl_amount": pnl,
+            "currency": (values[8] or "USD").upper(),
+            "trade_status": "closed", "outcome": outcome,
+            "opened_at": now, "closed_at": now
+        }
+        saved = supabase.table("trades").insert(data).execute()
+        if not saved.data:
+            raise Exception("No trade row returned.")
+        context.user_data.pop("pending_manual_trade", None)
+        trade = saved.data[0]
+        await update.effective_message.reply_text(
+            "✅ TRADE SAVED TO YOUR JOURNAL\n\n"
+            f"{symbol} {direction.upper()}\n"
+            f"Result: {outcome.upper()}\nP&L: {pnl:,.2f} {data['currency']}\n"
+            f"Trade ID: {trade['id']}\n\n"
+            "Use /card " + str(trade["id"]) + " to generate its BullVanta card."
+        )
+    except Exception as error:
+        print("MANUAL TRADE SAVE ERROR:", repr(error))
+        await update.effective_message.reply_text(
+            "❌ The trade could not be saved. Your entry is still pending; check the details and retry."
+        )
+
+
+async def generate_trade_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        if not context.args:
+            await update.effective_message.reply_text("Use /card TRADE_ID, or /card latest.")
+            return
+        user_id = register_user(update.effective_user)
+        query = supabase.table("trades").select("*").eq("user_id", user_id)
+        if context.args[0].lower() == "latest":
+            result = query.order("created_at", desc=True).limit(1).execute()
+        else:
+            result = query.eq("id", context.args[0]).limit(1).execute()
+        if not result.data:
+            await update.effective_message.reply_text("❌ I couldn't find that trade in your journal.")
+            return
+        trade = result.data[0]
+        profile = (supabase.table("user_profiles").select("display_name")
+                   .eq("user_id", user_id).limit(1).execute())
+        display_name = (profile.data[0].get("display_name") if profile.data else None)
+        if not display_name:
+            display_name = update.effective_user.username or update.effective_user.first_name or "BullVanta Trader"
+        if trade.get("trade_status") != "closed":
+            await update.effective_message.reply_text("⚠️ Trade Result Cards are available for closed trades.")
+            return
+
+        safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(trade["id"]))
+        output_path = os.path.join(CARD_OUTPUT_FOLDER, f"{safe_id}_{int(datetime.now().timestamp())}.png")
+        render_trade_result_card(trade, display_name, output_path)
+        storage_path = f"{user_id}/{os.path.basename(output_path)}"
+        with open(output_path, "rb") as card_file:
+            supabase.storage.from_(CARD_BUCKET).upload(
+                storage_path, card_file,
+                {"content-type": "image/png", "upsert": "false"}
+            )
+        card_row = supabase.table("generated_cards").insert({
+            "user_id": user_id, "trade_id": trade["id"],
+            "card_type": "trade_result", "image_path": storage_path,
+            "caption": f"{trade.get('symbol')} {trade.get('direction','').upper()} | {float(trade.get('pnl_amount') or 0):+.2f} {trade.get('currency') or 'USD'}",
+            "is_public": False
+        }).execute()
+        if not card_row.data:
+            raise Exception("Card metadata was not saved.")
+        with open(output_path, "rb") as photo:
+            await update.effective_message.reply_photo(
+                photo=photo,
+                caption="🐂 BULLVANTA TRADE RESULT CARD\nYour trading result, professionally presented."
+            )
+    except Exception as error:
+        print("CARD GENERATION ERROR:", repr(error))
+        await update.effective_message.reply_text(
+            "❌ Card generation failed. Your original trade record has not been changed."
+        )
+
+
+print("🐂 BULLVANTA JOURNAL AND CARD ENGINE LOADED")
 
 
 print("🐂 BULLVANTA PART 3 LOADED")
@@ -2215,7 +2475,15 @@ async def menu_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("❌ Could not update this trade call. Your previous call details are unchanged.")
         return
 
+    if context.user_data.get("pending_manual_trade"):
+        await save_manual_trade_message(update, context)
+        return
+
     text = (update.message.text or "").strip().lower()
+
+    if "dashboard" in text:
+        await dashboard(update, context)
+        return
 
     if "my profile" in text:
         await profile(update, context)
@@ -2250,6 +2518,9 @@ async def start_bot():
         BotCommand("start", "Open BullVanta"),
         BotCommand("help", "Get help"),
         BotCommand("profile", "View my profile"),
+        BotCommand("dashboard", "Open trading dashboard"),
+        BotCommand("addtrade", "Record a trade manually"),
+        BotCommand("card", "Generate a trade result card"),
         BotCommand("statistics", "View my statistics"),
         BotCommand("setname", "Edit my display name"),
         BotCommand("setbio", "Edit my trader bio"),
@@ -2271,6 +2542,9 @@ async def start_bot():
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("profile", profile))
+    application.add_handler(CommandHandler("dashboard", dashboard))
+    application.add_handler(CommandHandler("addtrade", add_trade_command))
+    application.add_handler(CommandHandler("card", generate_trade_card))
     application.add_handler(CommandHandler("calls", calls_menu))
     application.add_handler(CommandHandler("postcall", post_trade_call))
     application.add_handler(CommandHandler("tradecalls", trade_calls))
