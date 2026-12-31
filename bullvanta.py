@@ -53,7 +53,8 @@ from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     BotCommand,
-    BotCommandScopeChat
+    BotCommandScopeChat,
+    ForceReply
 )
 
 from telegram.ext import (
@@ -1858,9 +1859,19 @@ async def trade_call_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
             if requester.id not in ADMIN_IDS and call.get("user_id") != requester_db_id:
                 await query.answer("Only the publisher or admin can update this call.", show_alert=True)
                 return
+            if call.get("status") != "active":
+                await query.answer("Only active calls can be updated.", show_alert=True)
+                return
+            context.user_data["pending_call_update"] = {
+                "call_id": call_id,
+                "chat_id": query.message.chat_id
+            }
             await query.message.reply_text(
-                "To update this call, use:\n"
-                f"/updatecall {call_id} SYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]"
+                "✏️ UPDATE TRADE CALL\n\n"
+                "Reply with the new details in this order:\n"
+                "SYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]\n\n"
+                "Example:\nXAUUSD BUY 4H 2655 2640 2700 Daily trend aligned",
+                reply_markup=ForceReply(selective=True)
             )
             return
 
@@ -1889,9 +1900,21 @@ async def trade_call_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
             }).eq("id", call_id).execute()
             if not updated.data:
                 raise Exception("No trade call row was updated.")
+            status_label = new_status.replace("_", " ").upper()
+            await query.message.edit_text(
+                f"🐂 BULLVANTA TRADE DETAILS\\n\\n"
+                f"📊 {call.get('symbol', 'N/A')} · {str(call.get('direction', '')).upper()}\\n"
+                f"📍 Status: {status_label}\\n\\n"
+                f"🟦 Entry: {call.get('entry_price')}\\n"
+                f"🛑 Stop Loss: {call.get('stop_loss')}\\n"
+                f"🎯 Take Profit: {call.get('take_profit')}\\n"
+                f"🆔 Call ID: {call_id}\\n\\n"
+                f"✅ Status updated successfully."
+            )
             await query.message.reply_text(
-                f"✅ CALL UPDATED: {new_status.replace('_', ' ').upper()}\n"
-                f"{call.get('symbol')} {str(call.get('direction', '')).upper()}\nCall ID: {call_id}"
+                f"✅ CALL UPDATED: {status_label}\\n"
+                f"{call.get('symbol')} {str(call.get('direction', '')).upper()}\\n"
+                f"Call ID: {call_id}"
             )
             return
     except Exception as error:
@@ -2026,7 +2049,52 @@ async def update_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def menu_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle supported labels sent by the Telegram reply keyboard."""
+    """Handle call-update replies and supported reply-keyboard labels."""
+    pending_update = context.user_data.get("pending_call_update")
+    if pending_update:
+        if update.effective_chat.id != pending_update.get("chat_id"):
+            await update.message.reply_text("Please complete the trade-call update in the chat where you started it.")
+            return
+        values = (update.message.text or "").strip().split()
+        if len(values) < 7:
+            await update.message.reply_text(
+                "⚠️ Not enough details. Send: SYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]"
+            )
+            return
+        symbol, direction, timeframe = values[0].upper(), values[1].lower(), values[2].upper()
+        if direction not in ("buy", "sell"):
+            await update.message.reply_text("Direction must be BUY or SELL. Please try again.")
+            return
+        entry, stop, target = [clean_number(v) for v in values[3:6]]
+        if any(v is None for v in (entry, stop, target)):
+            await update.message.reply_text("Entry, stop loss and target must be valid numbers. Please try again.")
+            return
+        call_id = pending_update["call_id"]
+        try:
+            result = supabase.table("trade_calls").update({
+                "symbol": symbol,
+                "direction": direction,
+                "timeframe": timeframe,
+                "entry_price": entry,
+                "stop_loss": stop,
+                "take_profit": target,
+                "analysis": " ".join(values[6:]) or None,
+                "updated_at": datetime.now(timezone.utc).isoformat()
+            }).eq("id", call_id).eq("status", "active").execute()
+            if not result.data:
+                raise Exception("No active call row was updated.")
+            context.user_data.pop("pending_call_update", None)
+            await update.message.reply_text(
+                f"✅ TRADE CALL UPDATED\\n"
+                f"{symbol} {direction.upper()} · {timeframe}\\n"
+                f"Entry: {entry} | Stop: {stop} | Target: {target}\\n"
+                f"Call ID: {call_id}"
+            )
+        except Exception as error:
+            print("INLINE CALL UPDATE ERROR:", repr(error))
+            await update.message.reply_text("❌ Could not update this trade call. Your previous call details are unchanged.")
+        return
+
     text = (update.message.text or "").strip().lower()
 
     if "my profile" in text:
