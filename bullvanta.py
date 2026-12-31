@@ -277,6 +277,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "COMMANDS:\n"
             "/profile - View your trading profile\n"
             "/statistics - View your statistics\n"
+            "/setname - Edit your display name\n"
+            "/setbio - Edit your trader bio\n"
             "/history - View your recent trades\n"
             "/upload - Upload a trade screenshot\n"
             "/help - Help and instructions"
@@ -308,6 +310,8 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/start - Open BullVanta\n"
         "/profile - View your profile\n"
         "/statistics - View your statistics\n"
+        "/setname Your Name - Edit your display name\n"
+        "/setbio Your bio - Edit your trader bio\n"
         "/history - View your trade history\n"
         "/upload - Upload a trade screenshot\n"
         "/help - Get help"
@@ -748,20 +752,21 @@ async def profile(update: Update, context: ContextTypes.DEFAULT_TYPE):
             .execute()
         )
 
-        if profile_result.data:
+        profile_data = (
+            profile_result.data[0]
+            if profile_result.data
+            else {}
+        )
 
-            display_name = (
-                profile_result.data[0].get("display_name")
-                or "BullVanta Trader"
-            )
+        display_name = (
+            profile_data.get("display_name")
+            or f"{user.get('first_name') or ''} {user.get('last_name') or ''}".strip()
+            or "BullVanta Trader"
+        )
 
-        else:
+        bio = profile_data.get("bio") or ""
 
-            display_name = (
-                f"{user.get('first_name') or ''} "
-                f"{user.get('last_name') or ''}"
-            ).strip() or "BullVanta Trader"
-
+        if not profile_result.data:
             supabase.table("user_profiles").upsert(
                 {
                     "user_id": user_id,
@@ -814,7 +819,10 @@ async def profile(update: Update, context: ContextTypes.DEFAULT_TYPE):
         message = (
             "🐂 BULLVANTA TRADER PROFILE\n\n"
             f"👤 Name: {display_name}\n"
+            f"📝 Bio: {bio or 'No bio added yet'}\n"
             f"🆔 Telegram ID: {update.effective_user.id}\n\n"
+            "✏️ Edit name: /setname Your Name\n"
+            "✏️ Edit bio: /setbio Your bio\n\n"
             "📊 TRADING STATISTICS\n\n"
             f"Total Trades: {total}\n"
             f"Closed Trades: {len(closed)}\n"
@@ -828,8 +836,7 @@ async def profile(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await clean_command_reply(
             update,
             context,
-            message,
-            reply_markup=keyboard
+            message
         )
 
 
@@ -839,6 +846,102 @@ async def profile(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         await update.message.reply_text(
             "❌ Could not load your profile."
+        )
+
+
+# ==========================================================
+# EDIT TRADER DISPLAY NAME
+# Usage: /setname Your Name
+# ==========================================================
+
+async def set_display_name(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    try:
+        user_id = register_user(update.effective_user)
+        display_name = " ".join(context.args).strip()
+
+        if not display_name:
+            await clean_command_reply(
+                update,
+                context,
+                "Please enter a name. Example: /setname Dominik"
+            )
+            return
+
+        if len(display_name) > 40:
+            await clean_command_reply(
+                update,
+                context,
+                "Your display name must be 40 characters or fewer."
+            )
+            return
+
+        supabase.table("user_profiles").upsert(
+            {
+                "user_id": user_id,
+                "display_name": display_name
+            },
+            on_conflict="user_id"
+        ).execute()
+
+        await clean_command_reply(
+            update,
+            context,
+            f"✅ Your BullVanta display name is now: {display_name}\n\nUse /profile to view your profile."
+        )
+
+    except Exception as error:
+        print("SET DISPLAY NAME ERROR:", repr(error))
+        await update.effective_message.reply_text(
+            "❌ Could not update your display name."
+        )
+
+
+# ==========================================================
+# EDIT TRADER BIO
+# Usage: /setbio Your bio
+# ==========================================================
+
+async def set_bio(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    try:
+        user_id = register_user(update.effective_user)
+        bio = " ".join(context.args).strip()
+
+        if not bio:
+            await clean_command_reply(
+                update,
+                context,
+                "Please enter a bio. Example: /setbio Swing trader focused on discipline."
+            )
+            return
+
+        if len(bio) > 160:
+            await clean_command_reply(
+                update,
+                context,
+                "Your bio must be 160 characters or fewer."
+            )
+            return
+
+        supabase.table("user_profiles").upsert(
+            {
+                "user_id": user_id,
+                "bio": bio
+            },
+            on_conflict="user_id"
+        ).execute()
+
+        await clean_command_reply(
+            update,
+            context,
+            "✅ Your BullVanta bio has been updated.\n\nUse /profile to view your profile."
+        )
+
+    except Exception as error:
+        print("SET BIO ERROR:", repr(error))
+        await update.effective_message.reply_text(
+            "❌ Could not update your bio."
         )
 
 
@@ -1621,6 +1724,8 @@ async def start_bot():
         BotCommand("help", "Get help"),
         BotCommand("profile", "View my profile"),
         BotCommand("statistics", "View my statistics"),
+        BotCommand("setname", "Edit my display name"),
+        BotCommand("setbio", "Edit my trader bio"),
         BotCommand("history", "View my trade history"),
         BotCommand("upload", "Upload a trade screenshot"),
         BotCommand("delete_my_trade", "Delete my own trade"),
@@ -1639,6 +1744,8 @@ async def start_bot():
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("profile", profile))
     application.add_handler(CommandHandler("statistics", profile))
+    application.add_handler(CommandHandler("setname", set_display_name))
+    application.add_handler(CommandHandler("setbio", set_bio))
     application.add_handler(CommandHandler("history", history))
     application.add_handler(CommandHandler("upload", upload_command))
     application.add_handler(CommandHandler("delete_my_trade", delete_my_trade))
