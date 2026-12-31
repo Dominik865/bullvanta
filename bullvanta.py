@@ -1704,12 +1704,122 @@ from telegram import BotCommandScopeDefault
 # ==========================================================
 
 
+
+# ==========================================================
+# COMMUNITY TRADE CALLS
+# ==========================================================
+
+async def post_trade_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Publish a member's trade setup to the BullVanta community feed."""
+    try:
+        args = context.args or []
+        if len(args) < 6:
+            await update.message.reply_text(
+                "🐂 POST A TRADE CALL\\n\\n"
+                "Format:\\n/postcall SYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]\\n\\n"
+                "Example:\\n/postcall XAUUSD BUY 4H 2650 2635 2690 Daily trend aligned"
+            )
+            return
+
+        symbol = args[0].upper()
+        direction = args[1].lower()
+        timeframe = args[2].upper()
+
+        if direction not in ("buy", "sell"):
+            await update.message.reply_text("Direction must be BUY or SELL.")
+            return
+
+        entry = clean_number(args[3])
+        stop = clean_number(args[4])
+        target = clean_number(args[5])
+
+        if entry is None or stop is None or target is None:
+            await update.message.reply_text("Entry, stop loss and target must be valid numbers.")
+            return
+
+        analysis = " ".join(args[6:]).strip()[:1000] or None
+        user_id = register_user(update.effective_user)
+
+        result = supabase.table("trade_calls").insert({
+            "user_id": user_id,
+            "symbol": symbol,
+            "direction": direction,
+            "timeframe": timeframe,
+            "entry_price": entry,
+            "stop_loss": stop,
+            "take_profit": target,
+            "analysis": analysis,
+            "status": "active"
+        }).execute()
+
+        if not result.data:
+            raise Exception("Trade call was not returned after saving.")
+
+        await update.message.reply_text(
+            "✅ TRADE CALL PUBLISHED TO BULLVANTA COMMUNITY!\\n\\n"
+            f"📊 {symbol} | {direction.upper()} | {timeframe}\\n"
+            f"Entry: {entry}\\nStop loss: {stop}\\nTarget: {target}\\n"
+            + (f"Analysis: {analysis}\\n" if analysis else "")
+            + "\\nMembers can view it using /tradecalls."
+        )
+
+    except Exception as error:
+        print("POST TRADE CALL ERROR:", repr(error))
+        await update.message.reply_text("❌ Could not publish the trade call. Please try again.")
+
+
+async def trade_calls(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Show the latest community trade calls."""
+    try:
+        result = (
+            supabase.table("trade_calls")
+            .select("*")
+            .eq("status", "active")
+            .order("created_at", desc=True)
+            .limit(10)
+            .execute()
+        )
+
+        calls = result.data or []
+        if not calls:
+            await update.message.reply_text(
+                "🐂 BULLVANTA TRADE CALLS\\n\\n"
+                "No active community calls yet.\\n"
+                "Be the first to share a setup with /postcall."
+            )
+            return
+
+        lines = ["🐂 BULLVANTA COMMUNITY TRADE CALLS", ""]
+        for call in calls:
+            lines.extend([
+                f"📊 {call.get('symbol', 'N/A')} | {str(call.get('direction', '')).upper()} | {call.get('timeframe') or 'N/A'}",
+                f"Entry: {call.get('entry_price') if call.get('entry_price') is not None else 'N/A'}",
+                f"Stop: {call.get('stop_loss') if call.get('stop_loss') is not None else 'N/A'}",
+                f"Target: {call.get('take_profit') if call.get('take_profit') is not None else 'N/A'}",
+                f"Analysis: {call.get('analysis') or 'Not provided'}",
+                f"Posted: {call.get('created_at', '')}",
+                "— — —"
+            ])
+
+        lines.append("Post yours with /postcall.")
+        await update.message.reply_text("\\n".join(lines))
+
+    except Exception as error:
+        print("TRADE CALLS ERROR:", repr(error))
+        await update.message.reply_text("❌ Could not load community trade calls.")
+
+
+
 async def menu_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle supported labels sent by the Telegram reply keyboard."""
     text = (update.message.text or "").strip().lower()
 
     if "my profile" in text:
         await profile(update, context)
+        return
+
+    if "trade calls" in text:
+        await trade_calls(update, context)
         return
 
     if text == "help" or text.endswith(" help"):
@@ -1757,6 +1867,8 @@ async def start_bot():
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("profile", profile))
+    application.add_handler(CommandHandler("postcall", post_trade_call))
+    application.add_handler(CommandHandler("tradecalls", trade_calls))
     application.add_handler(CommandHandler("statistics", profile))
     application.add_handler(CommandHandler("setname", set_display_name))
     application.add_handler(CommandHandler("setbio", set_bio))
