@@ -1,0 +1,6 @@
+python-telegram-bot>=21,<23
+supabase>=2,<3
+pytesseract>=0.3.10,<0.4
+opencv-python-headless>=4.9,<5
+pillow>=10,<12
+numpy>=1.26,<3
