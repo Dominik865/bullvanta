@@ -1922,7 +1922,7 @@ async def trade_call_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
                     [InlineKeyboardButton("🎯 Target Hit", callback_data=f"call_status:target_hit:{call_id}"),
                      InlineKeyboardButton("🛑 Stop Loss Hit", callback_data=f"call_status:stop_loss_hit:{call_id}")],
                     [InlineKeyboardButton("🔒 Close Call", callback_data=f"call_status:closed:{call_id}")],
-                    [InlineKeyboardButton("✏️ Update Call (command)", callback_data=f"call_edit:{call_id}")]
+                    [InlineKeyboardButton("✏️ Update Call", callback_data=f"call_edit:{call_id}")]
                 ]
             markup = InlineKeyboardMarkup(buttons) if buttons else None
             await query.message.reply_text(details, reply_markup=markup)
