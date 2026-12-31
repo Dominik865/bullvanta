@@ -1703,6 +1703,20 @@ from telegram import BotCommandScopeDefault
 # START BOT
 # ==========================================================
 
+
+async def menu_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle supported labels sent by the Telegram reply keyboard."""
+    text = (update.message.text or "").strip().lower()
+
+    if "my profile" in text:
+        await profile(update, context)
+        return
+
+    if text == "help" or text.endswith(" help"):
+        await help_command(update, context)
+        return
+
+
 BULLVANTA_APP = None
 
 async def start_bot():
@@ -1755,6 +1769,11 @@ async def start_bot():
     application.add_handler(CommandHandler("admin_history", admin_history))
     application.add_handler(CommandHandler("delete_trade", delete_trade))
     application.add_handler(CommandHandler("delete_all_history", delete_all_history))
+
+    # REPLY KEYBOARD TEXT HANDLERS
+    application.add_handler(
+        MessageHandler(filters.TEXT & ~filters.COMMAND, menu_text_handler)
+    )
 
     # PHOTO AND CALLBACK HANDLERS
     application.add_handler(MessageHandler(filters.PHOTO, receive_photo))
