@@ -1710,6 +1710,23 @@ from telegram import BotCommandScopeDefault
 # COMMUNITY TRADE CALLS
 # ==========================================================
 
+
+async def calls_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Single organised entry point for community trade calls."""
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton("📡 Browse Active Calls", callback_data="call_menu:browse")],
+        [InlineKeyboardButton("➕ Publish a Trade Call", callback_data="call_menu:publish")],
+        [InlineKeyboardButton("👤 My Calls", callback_data="call_menu:mine"),
+         InlineKeyboardButton("📚 Call History", callback_data="call_menu:history")]
+    ])
+    text = (
+        "🐂 BULLVANTA COMMUNITY CALLS\\n\\n"
+        "Your central trade-call control centre.\\n"
+        "Browse setups, publish a call, manage your calls or review past results."
+    )
+    await update.effective_message.reply_text(text, reply_markup=keyboard)
+
+
 async def post_trade_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Publish a member's trade setup to the BullVanta community feed."""
     try:
@@ -1810,6 +1827,71 @@ async def trade_call_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
     query = update.callback_query
     await query.answer()
     try:
+        if query.data.startswith("call_menu:"):
+            section = query.data.split(":", 1)[1]
+            if section == "publish":
+                context.user_data["pending_call_publish"] = True
+                await query.message.reply_text(
+                    "➕ PUBLISH A TRADE CALL\\n\\n"
+                    "Reply in this format:\\nSYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]\\n\\n"
+                    "Example:\\nXAUUSD BUY 4H 2650 2635 2690 Daily trend aligned",
+                    reply_markup=ForceReply(selective=True)
+                )
+                return
+            if section == "home":
+                keyboard = InlineKeyboardMarkup([
+                    [InlineKeyboardButton("📡 Browse Active Calls", callback_data="call_menu:browse")],
+                    [InlineKeyboardButton("➕ Publish a Trade Call", callback_data="call_menu:publish")],
+                    [InlineKeyboardButton("👤 My Calls", callback_data="call_menu:mine"),
+                     InlineKeyboardButton("📚 Call History", callback_data="call_menu:history")]
+                ])
+                await query.message.reply_text("🐂 BULLVANTA COMMUNITY CALLS\\n\\nChoose an action:", reply_markup=keyboard)
+                return
+            requester_id = register_user(query.from_user)
+            q = supabase.table("trade_calls").select("*").order("created_at", desc=True).limit(20)
+            if section == "browse":
+                q = q.eq("status", "active")
+                heading = "📡 ACTIVE COMMUNITY CALLS"
+            elif section == "mine":
+                q = q.eq("user_id", requester_id)
+                heading = "👤 MY TRADE CALLS"
+            elif section == "history":
+                heading = "📚 COMMUNITY CALL HISTORY"
+            else:
+                await query.answer("Unknown menu option.", show_alert=True)
+                return
+            rows = q.execute().data or []
+            if not rows:
+                await query.message.reply_text(
+                    heading + "\\n\\nNo calls found.",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Calls Menu", callback_data="call_menu:home")]])
+                )
+                return
+            await query.message.reply_text(heading + f"\\nShowing {len(rows)} call(s).")
+            for item in rows:
+                cid = item.get("id")
+                state = str(item.get("status", "unknown")).replace("_", " ").upper()
+                card = (
+                    f"🐂 BULLVANTA TRADE CALL\\n📍 {state}\\n\\n"
+                    f"📊 {item.get('symbol', 'N/A')} · {str(item.get('direction', '')).upper()}\\n"
+                    f"⏱ {item.get('timeframe') or 'N/A'}\\n"
+                    f"🟦 Entry: {item.get('entry_price') if item.get('entry_price') is not None else 'N/A'}\\n"
+                    f"🛑 Stop: {item.get('stop_loss') if item.get('stop_loss') is not None else 'N/A'}\\n"
+                    f"🎯 Target: {item.get('take_profit') if item.get('take_profit') is not None else 'N/A'}\\n"
+                    f"📝 {item.get('analysis') or 'No analysis provided'}"
+                )
+                await query.message.reply_text(
+                    card,
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton("📋 View Details & Actions", callback_data=f"call_view:{cid}")
+                    ]])
+                )
+            await query.message.reply_text(
+                "Choose another section:",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Calls Menu", callback_data="call_menu:home")]])
+            )
+            return
+
         parts = query.data.split(":")
         action = parts[0]
         if action == "call_view" and len(parts) == 2:
@@ -2050,6 +2132,44 @@ async def update_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def menu_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle call-update replies and supported reply-keyboard labels."""
+    if context.user_data.get("pending_call_publish"):
+        values = (update.message.text or "").strip().split()
+        if len(values) < 6:
+            await update.message.reply_text("⚠️ Send: SYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]")
+            return
+        symbol, direction, timeframe = values[0].upper(), values[1].lower(), values[2].upper()
+        if direction not in ("buy", "sell"):
+            await update.message.reply_text("Direction must be BUY or SELL.")
+            return
+        entry, stop, target = [clean_number(v) for v in values[3:6]]
+        if any(v is None for v in (entry, stop, target)):
+            await update.message.reply_text("Entry, stop loss and target must be valid numbers.")
+            return
+        try:
+            user_id = register_user(update.effective_user)
+            analysis = " ".join(values[6:]).strip()[:1000] or None
+            saved = supabase.table("trade_calls").insert({
+                "user_id": user_id, "symbol": symbol, "direction": direction,
+                "timeframe": timeframe, "entry_price": entry, "stop_loss": stop,
+                "take_profit": target, "analysis": analysis, "status": "active"
+            }).execute()
+            if not saved.data:
+                raise Exception("Insert returned no row.")
+            context.user_data.pop("pending_call_publish", None)
+            call_id = saved.data[0].get("id")
+            await update.message.reply_text(
+                f"✅ TRADE CALL PUBLISHED\\n\\n{symbol} · {direction.upper()} · {timeframe}\\n"
+                f"Entry: {entry} | Stop: {stop} | Target: {target}\\nCall ID: {call_id}",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("📡 Browse Active Calls", callback_data="call_menu:browse")],
+                    [InlineKeyboardButton("🏠 Calls Menu", callback_data="call_menu:home")]
+                ])
+            )
+        except Exception as error:
+            print("CALL MENU PUBLISH ERROR:", repr(error))
+            await update.message.reply_text("❌ Could not publish the call. Please try again.")
+        return
+
     pending_update = context.user_data.get("pending_call_update")
     if pending_update:
         if update.effective_chat.id != pending_update.get("chat_id"):
@@ -2136,13 +2256,7 @@ async def start_bot():
         BotCommand("history", "View my trade history"),
         BotCommand("upload", "Upload a trade screenshot"),
         BotCommand("delete_my_trade", "Delete my own trade"),
-        BotCommand("postcall", "Publish a community trade call"),
-        BotCommand("tradecalls", "View active trade calls"),
-        BotCommand("callhistory", "View completed and active calls"),
-        BotCommand("closecall", "Manually close your call"),
-        BotCommand("targethit", "Mark your call target hit"),
-        BotCommand("stoplosshit", "Mark your call stop loss hit"),
-        BotCommand("updatecall", "Update your active call"),
+        BotCommand("calls", "Open Community Trade Calls"),
     ]
 
     # ADMIN TELEGRAM MENU
@@ -2157,6 +2271,7 @@ async def start_bot():
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("profile", profile))
+    application.add_handler(CommandHandler("calls", calls_menu))
     application.add_handler(CommandHandler("postcall", post_trade_call))
     application.add_handler(CommandHandler("tradecalls", trade_calls))
     application.add_handler(CommandHandler("callhistory", call_history))
