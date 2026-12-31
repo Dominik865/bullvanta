@@ -1765,7 +1765,7 @@ async def post_trade_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def trade_calls(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Show the latest active community trade calls."""
+    """Show each active community trade call as its own clean card."""
     try:
         result = (
             supabase.table("trade_calls").select("*")
@@ -1775,28 +1775,128 @@ async def trade_calls(update: Update, context: ContextTypes.DEFAULT_TYPE):
         calls = result.data or []
         if not calls:
             await update.message.reply_text(
-                "🐂 BULLVANTA TRADE CALLS\\n\\nNo active community calls yet.\\n"
+                "🐂 BULLVANTA TRADE CALLS\n\nNo active community calls yet.\n"
                 "Be the first to share a setup with /postcall."
             )
             return
-
-        lines = ["🐂 BULLVANTA COMMUNITY TRADE CALLS", ""]
+        await update.message.reply_text(
+            f"🐂 BULLVANTA COMMUNITY TRADE CALLS\nShowing {len(calls)} active call(s)."
+        )
         for call in calls:
-            lines.extend([
-                f"🆔 Call ID: {call.get('id', 'N/A')}",
-                f"📊 {call.get('symbol', 'N/A')} | {str(call.get('direction', '')).upper()} | {call.get('timeframe') or 'N/A'}",
-                f"Entry: {call.get('entry_price') if call.get('entry_price') is not None else 'N/A'}",
-                f"Stop: {call.get('stop_loss') if call.get('stop_loss') is not None else 'N/A'}",
-                f"Target: {call.get('take_profit') if call.get('take_profit') is not None else 'N/A'}",
-                f"Analysis: {call.get('analysis') or 'Not provided'}",
-                "— — —"
-            ])
-        lines.append("Post yours with /postcall.")
-        await update.message.reply_text("\\n".join(lines))
+            call_id = call.get("id")
+            card = (
+                f"🐂 BULLVANTA TRADE CALL\n🟢 ACTIVE\n\n"
+                f"📊 {call.get('symbol', 'N/A')} · {str(call.get('direction', '')).upper()}\n"
+                f"⏱ Timeframe: {call.get('timeframe') or 'N/A'}\n\n"
+                f"🟦 ENTRY: {call.get('entry_price') if call.get('entry_price') is not None else 'N/A'}\n"
+                f"🛑 STOP LOSS: {call.get('stop_loss') if call.get('stop_loss') is not None else 'N/A'}\n"
+                f"🎯 TAKE PROFIT: {call.get('take_profit') if call.get('take_profit') is not None else 'N/A'}\n\n"
+                f"📝 Analysis: {call.get('analysis') or 'Not provided'}\n"
+                f"🆔 Call ID: {call_id or 'N/A'}"
+            )
+            keyboard = InlineKeyboardMarkup([[
+                InlineKeyboardButton("📋 View Trade Details", callback_data=f"call_view:{call_id}")
+            ]])
+            await update.message.reply_text(card, reply_markup=keyboard)
+        await update.message.reply_text("➕ Publish your setup with /postcall.")
     except Exception as error:
         print("TRADE CALLS ERROR:", repr(error))
         await update.message.reply_text("❌ Could not load community trade calls.")
 
+
+async def trade_call_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Show call details and provide secure publisher/admin-only actions."""
+    query = update.callback_query
+    await query.answer()
+    try:
+        parts = query.data.split(":")
+        action = parts[0]
+        if action == "call_view" and len(parts) == 2:
+            call_id = parts[1]
+            result = supabase.table("trade_calls").select("*").eq("id", call_id).limit(1).execute()
+            rows = result.data or []
+            if not rows:
+                await query.message.reply_text("❌ Trade call not found.")
+                return
+            call = rows[0]
+            requester = query.from_user
+            requester_db_id = register_user(requester)
+            is_manager = requester.id in ADMIN_IDS or call.get("user_id") == requester_db_id
+            status = str(call.get("status", "unknown")).replace("_", " ").upper()
+            details = (
+                f"🐂 BULLVANTA TRADE DETAILS\n\n"
+                f"📊 {call.get('symbol', 'N/A')} · {str(call.get('direction', '')).upper()}\n"
+                f"⏱ Timeframe: {call.get('timeframe') or 'N/A'}\n"
+                f"📍 Status: {status}\n\n"
+                f"🟦 Entry: {call.get('entry_price') if call.get('entry_price') is not None else 'N/A'}\n"
+                f"🛑 Stop Loss: {call.get('stop_loss') if call.get('stop_loss') is not None else 'N/A'}\n"
+                f"🎯 Take Profit: {call.get('take_profit') if call.get('take_profit') is not None else 'N/A'}\n\n"
+                f"📝 Analysis: {call.get('analysis') or 'Not provided'}\n🆔 Call ID: {call_id}"
+            )
+            buttons = []
+            if is_manager and call.get("status") == "active":
+                buttons = [
+                    [InlineKeyboardButton("🎯 Target Hit", callback_data=f"call_status:target_hit:{call_id}"),
+                     InlineKeyboardButton("🛑 Stop Loss Hit", callback_data=f"call_status:stop_loss_hit:{call_id}")],
+                    [InlineKeyboardButton("🔒 Close Call", callback_data=f"call_status:closed:{call_id}")],
+                    [InlineKeyboardButton("✏️ Update Call (command)", callback_data=f"call_edit:{call_id}")]
+                ]
+            markup = InlineKeyboardMarkup(buttons) if buttons else None
+            await query.message.reply_text(details, reply_markup=markup)
+            return
+
+        if action == "call_edit" and len(parts) == 2:
+            call_id = parts[1]
+            result = supabase.table("trade_calls").select("*").eq("id", call_id).limit(1).execute()
+            rows = result.data or []
+            if not rows:
+                await query.message.reply_text("❌ Trade call not found.")
+                return
+            call = rows[0]
+            requester = query.from_user
+            requester_db_id = register_user(requester)
+            if requester.id not in ADMIN_IDS and call.get("user_id") != requester_db_id:
+                await query.answer("Only the publisher or admin can update this call.", show_alert=True)
+                return
+            await query.message.reply_text(
+                "To update this call, use:\n"
+                f"/updatecall {call_id} SYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]"
+            )
+            return
+
+        if action == "call_status" and len(parts) == 3:
+            new_status, call_id = parts[1], parts[2]
+            if new_status not in ("target_hit", "stop_loss_hit", "closed"):
+                await query.answer("Invalid action.", show_alert=True)
+                return
+            result = supabase.table("trade_calls").select("*").eq("id", call_id).limit(1).execute()
+            rows = result.data or []
+            if not rows:
+                await query.answer("Trade call not found.", show_alert=True)
+                return
+            call = rows[0]
+            requester = query.from_user
+            requester_db_id = register_user(requester)
+            if requester.id not in ADMIN_IDS and call.get("user_id") != requester_db_id:
+                await query.answer("Only the publisher or admin can manage this call.", show_alert=True)
+                return
+            if call.get("status") != "active":
+                await query.answer("This call is already completed.", show_alert=True)
+                return
+            updated = supabase.table("trade_calls").update({
+                "status": new_status,
+                "updated_at": datetime.now(timezone.utc).isoformat()
+            }).eq("id", call_id).execute()
+            if not updated.data:
+                raise Exception("No trade call row was updated.")
+            await query.message.reply_text(
+                f"✅ CALL UPDATED: {new_status.replace('_', ' ').upper()}\n"
+                f"{call.get('symbol')} {str(call.get('direction', '')).upper()}\nCall ID: {call_id}"
+            )
+            return
+    except Exception as error:
+        print("TRADE CALL BUTTON ERROR:", repr(error))
+        await query.message.reply_text("❌ Could not process this trade call action.")
 
 async def call_history(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Show recent active and completed community calls."""
@@ -2021,6 +2121,9 @@ async def start_bot():
     )
     application.add_handler(
         CallbackQueryHandler(admin_delete_callback, pattern=r"^admin_delete_")
+    )
+    application.add_handler(
+        CallbackQueryHandler(trade_call_callback, pattern=r"^call_")
     )
     application.add_handler(
         CallbackQueryHandler(
