@@ -1,0 +1,1752 @@
+# BullVanta runtime module
+# Generated from the current working Cell 10 in bullvanta_bot.ipynb.
+# Keep credentials in Google Colab Secrets; never add tokens or keys here.
+
+
+# ==========================================================
+# 🐂 BULLVANTA CELL 10 - PART 1
+# IMPORTS, CONNECTIONS, USER REGISTRATION
+# AND TRADE DETECTION
+# ==========================================================
+
+import sys
+import subprocess
+import os
+import re
+import asyncio
+import hashlib
+from datetime import datetime, timezone
+
+# ==========================================================
+# INSTALL REQUIRED PACKAGES
+# ==========================================================
+
+subprocess.run([
+    sys.executable, "-m", "pip", "install", "-q",
+    "python-telegram-bot",
+    "pytesseract",
+    "opencv-python-headless",
+    "pillow",
+    "supabase"
+], check=True)
+
+# INSTALL TESSERACT OCR
+subprocess.run(
+    ["apt-get", "install", "-y", "-qq", "tesseract-ocr"],
+    check=True
+)
+
+# ==========================================================
+# IMPORT LIBRARIES
+# ==========================================================
+
+import cv2
+import pytesseract
+import numpy as np
+
+from PIL import Image
+from google.colab import userdata
+from supabase import create_client
+
+from telegram import (
+    Update,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    BotCommand,
+    BotCommandScopeChat
+)
+
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    MessageHandler,
+    CallbackQueryHandler,
+    ContextTypes,
+    filters
+)
+
+# ==========================================================
+# SUPABASE CONNECTION
+# ==========================================================
+
+SUPABASE_URL = userdata.get("SUPABASE_URL")
+SUPABASE_KEY = userdata.get("SUPABASE_SECRET_KEY")
+BOT_TOKEN = userdata.get("BULLVANTA_TOKEN")
+
+if not SUPABASE_URL or not SUPABASE_KEY:
+    raise ValueError(
+        "Missing Supabase credentials in Colab Secrets."
+    )
+
+if not BOT_TOKEN:
+    raise ValueError(
+        "Missing BULLVANTA_TOKEN in Colab Secrets."
+    )
+
+supabase = create_client(
+    SUPABASE_URL,
+    SUPABASE_KEY
+)
+
+# ==========================================================
+# BULLVANTA CONFIGURATION
+# ==========================================================
+
+UPLOAD_FOLDER = "/content/bullvanta_uploads"
+
+os.makedirs(
+    UPLOAD_FOLDER,
+    exist_ok=True
+)
+
+ADMIN_IDS = {7352540049}
+
+print("🐂 BULLVANTA SUPABASE CONNECTION INITIALIZED")
+
+
+# ==========================================================
+# USER REGISTRATION
+# ==========================================================
+
+def register_user(telegram_user):
+
+    if not telegram_user:
+        raise ValueError(
+            "Telegram user information is missing."
+        )
+
+    result = (
+        supabase.table("users")
+        .upsert(
+            {
+                "telegram_user_id": telegram_user.id,
+                "first_name": telegram_user.first_name or "",
+                "last_name": telegram_user.last_name or ""
+            },
+            on_conflict="telegram_user_id"
+        )
+        .execute()
+    )
+
+    if not result.data:
+        raise Exception(
+            "User registration returned no database record."
+        )
+
+    return result.data[0]["id"]
+
+
+# ==========================================================
+# NUMBER HELPERS
+# ==========================================================
+
+NUMBER_PATTERN = r"(?<!\w)-?\d[\d, ]*\.\d{1,8}"
+
+
+def clean_number(value):
+
+    if not value:
+        return None
+
+    try:
+
+        cleaned = (
+            value
+            .replace(",", "")
+            .replace(" ", "")
+        )
+
+        return float(cleaned)
+
+    except (ValueError, TypeError):
+        return None
+
+
+# ==========================================================
+# TRADE DETECTION
+# ==========================================================
+
+def detect_trade(text):
+
+    result = {
+        "symbol": None,
+        "direction": None,
+        "entry_price": None,
+        "exit_price": None,
+        "pnl_amount": None,
+        "trade_status": "open",
+        "outcome": None
+    }
+
+    if not text:
+        return result
+
+    upper_text = text.upper()
+
+    # DETECT TRADING SYMBOL
+    symbol_match = re.search(
+        r"\b(XAUUSD|XAGUSD|BTCUSDZ|BTCUSD|ETHUSD|EURUSD|GBPUSD|"
+        r"USDJPY|US30|NAS100|USTEC|SOLUSD)\b",
+        upper_text
+    )
+
+    if symbol_match:
+        result["symbol"] = symbol_match.group(1)
+
+    # DETECT BUY OR SELL
+    if re.search(r"\bSELL\b", upper_text):
+
+        result["direction"] = "sell"
+
+    elif re.search(r"\bBUY\b", upper_text):
+
+        result["direction"] = "buy"
+
+    # EXTRACT NUMBERS AFTER THE FIRST LINE
+    lines = text.splitlines()
+
+    price_text = "\n".join(lines[1:])
+
+    numbers = re.findall(
+        NUMBER_PATTERN,
+        price_text
+    )
+
+    numbers = [
+        clean_number(number)
+        for number in numbers
+    ]
+
+    numbers = [
+        number for number in numbers
+        if number is not None
+    ]
+
+    # DETECT ENTRY, EXIT AND P&L
+    if len(numbers) >= 3:
+
+        entry = numbers[0]
+        exit_price = numbers[1]
+        pnl = numbers[2]
+
+        result["entry_price"] = entry
+        result["exit_price"] = exit_price
+        result["pnl_amount"] = pnl
+
+        result["trade_status"] = "closed"
+
+        if pnl > 0:
+
+            result["outcome"] = "win"
+
+        elif pnl < 0:
+
+            result["outcome"] = "loss"
+
+        else:
+
+            result["outcome"] = "breakeven"
+
+    return result
+
+
+print("🐂 BULLVANTA PART 1 LOADED")
+
+
+
+# ==========================================================
+# 🐂 BULLVANTA CELL 10 - PART 2
+# TELEGRAM COMMANDS AND SCREENSHOT OCR
+# ==========================================================
+
+
+# ==========================================================
+# START COMMAND
+# ==========================================================
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    try:
+
+        register_user(update.effective_user)
+
+        await update.message.reply_text(
+            "🐂 WELCOME TO BULLVANTA!\n\n"
+            "Your trading journey starts here.\n\n"
+            "Upload a trading screenshot to record a trade.\n\n"
+            "COMMANDS:\n"
+            "/profile - View your trading profile\n"
+            "/statistics - View your statistics\n"
+            "/history - View your recent trades\n"
+            "/upload - Upload a trade screenshot\n"
+            "/help - Help and instructions"
+        )
+
+    except Exception as error:
+
+        print("START ERROR:", str(error))
+
+        await update.message.reply_text(
+            "❌ Could not open BullVanta. Please try again."
+        )
+
+
+# ==========================================================
+# HELP COMMAND
+# ==========================================================
+
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    await update.message.reply_text(
+        "🐂 BULLVANTA HELP\n\n"
+        "HOW TO RECORD A TRADE:\n\n"
+        "1. Upload a trading screenshot.\n"
+        "2. BullVanta reads the screenshot.\n"
+        "3. Check the detected trade information.\n"
+        "4. Confirm or cancel the trade.\n\n"
+        "AVAILABLE COMMANDS:\n"
+        "/start - Open BullVanta\n"
+        "/profile - View your profile\n"
+        "/statistics - View your statistics\n"
+        "/history - View your trade history\n"
+        "/upload - Upload a trade screenshot\n"
+        "/help - Get help"
+    )
+
+
+# ==========================================================
+# UPLOAD COMMAND
+# ==========================================================
+
+async def upload_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    await update.message.reply_text(
+        "📸 BULLVANTA SCREENSHOT UPLOAD\n\n"
+        "Send your trading screenshot here.\n\n"
+        "I'll read the trade details and ask you to confirm them."
+    )
+
+
+# ==========================================================
+# SCREENSHOT DUPLICATE CHECK
+# ==========================================================
+
+def find_existing_trade(user_id, screenshot_hash):
+
+    result = (
+        supabase.table("trades")
+        .select("id")
+        .eq("user_id", user_id)
+        .eq("screenshot_hash", screenshot_hash)
+        .limit(1)
+        .execute()
+    )
+
+    return bool(result.data)
+
+
+# ==========================================================
+# RECEIVE SCREENSHOT
+# ==========================================================
+
+async def receive_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    user = update.effective_user
+
+    if not update.message or not update.message.photo:
+        return
+
+    file_path = None
+
+    try:
+
+        # REGISTER USER
+        user_id = register_user(user)
+
+        # GET HIGHEST-QUALITY TELEGRAM PHOTO
+        photo = update.message.photo[-1]
+
+        telegram_file = await photo.get_file()
+
+        file_path = os.path.join(
+            UPLOAD_FOLDER,
+            f"{user.id}_{update.message.message_id}.jpg"
+        )
+
+        await telegram_file.download_to_drive(file_path)
+
+        # CREATE SCREENSHOT HASH
+        with open(file_path, "rb") as image_file:
+
+            screenshot_hash = hashlib.sha256(
+                image_file.read()
+            ).hexdigest()
+
+        # CHECK FOR DUPLICATE
+        if find_existing_trade(user_id, screenshot_hash):
+
+            await update.message.reply_text(
+                "⚠️ THIS SCREENSHOT HAS ALREADY BEEN RECORDED.\n\n"
+                "BullVanta detected an existing trade with this screenshot."
+            )
+
+            return
+
+        # READ IMAGE
+        image = cv2.imread(file_path)
+
+        if image is None:
+
+            await update.message.reply_text(
+                "❌ I couldn't read that image.\n\n"
+                "Please upload the screenshot again."
+            )
+
+            return
+
+        # IMAGE PREPROCESSING
+        gray = cv2.cvtColor(
+            image,
+            cv2.COLOR_BGR2GRAY
+        )
+
+        enlarged = cv2.resize(
+            gray,
+            None,
+            fx=3,
+            fy=3,
+            interpolation=cv2.INTER_CUBIC
+        )
+
+        processed = cv2.threshold(
+            enlarged,
+            0,
+            255,
+            cv2.THRESH_BINARY + cv2.THRESH_OTSU
+        )[1]
+
+        # OCR EXTRACTION
+        ocr_text = pytesseract.image_to_string(
+            processed,
+            config="--psm 6"
+        )
+
+        print("BULLVANTA OCR TEXT:", repr(ocr_text))
+
+        # DETECT TRADE
+        trade = detect_trade(ocr_text)
+
+        if not trade["symbol"] or not trade["direction"]:
+
+            await update.message.reply_text(
+                "❌ I COULDN'T IDENTIFY THE TRADE.\n\n"
+                "Please upload a clearer trading screenshot "
+                "showing the symbol and BUY or SELL direction."
+            )
+
+            return
+
+        # STORE PENDING TRADE FOR THIS TELEGRAM USER
+        context.user_data["pending_trade"] = {
+            **trade,
+            "user_id": user_id,
+            "telegram_user_id": user.id,
+            "screenshot_hash": screenshot_hash,
+            "ocr_text": ocr_text,
+            "telegram_chat_id": update.effective_chat.id,
+            "telegram_message_id": update.message.message_id
+        }
+
+        entry = trade["entry_price"]
+        exit_price = trade["exit_price"]
+        pnl = trade["pnl_amount"]
+
+        # TRADE PREVIEW
+        message = (
+            "🐂 BULLVANTA TRADE DETECTED!\n\n"
+            f"📊 Symbol: {trade['symbol']}\n"
+            f"📈 Direction: {trade['direction'].upper()}\n"
+            f"📍 Entry Price: {entry if entry is not None else 'Not detected'}\n"
+            f"🎯 Exit Price: {exit_price if exit_price is not None else 'Not detected'}\n"
+            f"💰 Profit/Loss: {pnl if pnl is not None else 'Not detected'}\n"
+            f"📌 Status: {trade['trade_status'].upper()}\n\n"
+            "Please check the details before confirming."
+        )
+
+        # CONFIRMATION BUTTONS
+        keyboard = [
+            [
+                InlineKeyboardButton(
+                    "✅ CONFIRM",
+                    callback_data="confirm_trade"
+                ),
+                InlineKeyboardButton(
+                    "❌ CANCEL",
+                    callback_data="cancel_trade"
+                )
+            ]
+        ]
+
+        # SEND TRADE PREVIEW
+        preview_message = await update.message.reply_text(
+            message,
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+
+        # SAVE CONFIRMATION MESSAGE ID
+        context.user_data["pending_trade"]["confirmation_message_id"] = (
+            preview_message.message_id
+        )
+
+    except Exception as error:
+
+        print("SCREENSHOT ERROR:", str(error))
+
+        await update.message.reply_text(
+            "❌ SOMETHING WENT WRONG.\n\n"
+            "BullVanta could not process your screenshot. "
+            "Please try again."
+        )
+
+    finally:
+
+        # REMOVE TEMPORARY IMAGE FILE
+        if file_path and os.path.exists(file_path):
+
+            try:
+
+                os.remove(file_path)
+
+            except Exception as cleanup_error:
+
+                print("IMAGE CLEANUP ERROR:", str(cleanup_error))
+
+
+print("🐂 BULLVANTA PART 2 LOADED")
+
+
+
+# ==========================================================
+# 🐂 BULLVANTA CELL 10 - PART 3
+# TRADE SAVING AND CONFIRMATION BUTTONS
+# ==========================================================
+
+
+# ==========================================================
+# SAVE TRADE TO SUPABASE
+# ==========================================================
+
+def save_trade(trade):
+
+    # CHECK FOR EXISTING SCREENSHOT
+    existing = find_existing_trade(
+        trade["user_id"],
+        trade["screenshot_hash"]
+    )
+
+    if existing:
+        return None
+
+    # PREPARE DATABASE DATA
+    data = {
+        "user_id": trade["user_id"],
+        "symbol": trade["symbol"],
+        "direction": trade["direction"],
+        "entry_price": trade["entry_price"],
+        "exit_price": trade["exit_price"],
+        "pnl_amount": trade["pnl_amount"],
+        "trade_status": trade["trade_status"],
+        "outcome": trade["outcome"],
+        "screenshot_hash": trade["screenshot_hash"],
+        "ocr_text": trade["ocr_text"],
+        "telegram_chat_id": trade["telegram_chat_id"],
+        "telegram_message_id": trade["telegram_message_id"]
+    }
+
+    # RECORD CLOSING TIME FOR CLOSED TRADES
+    if trade["trade_status"] == "closed":
+
+        data["closed_at"] = datetime.now(
+            timezone.utc
+        ).isoformat()
+
+    # INSERT TRADE
+    result = (
+        supabase.table("trades")
+        .insert(data)
+        .execute()
+    )
+
+    if not result.data:
+        raise Exception(
+            "Trade was not returned after database insertion."
+        )
+
+    return result.data[0]
+
+
+# ==========================================================
+# TRADE CONFIRMATION BUTTON HANDLER
+# ==========================================================
+
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    query = update.callback_query
+
+    await query.answer()
+
+    # GET PENDING TRADE
+    pending = context.user_data.get("pending_trade")
+
+    if not pending:
+
+        await query.edit_message_text(
+            "⚠️ NO PENDING TRADE FOUND.\n\n"
+            "Please upload the screenshot again."
+        )
+
+        return
+
+    # CHECK USER OWNERSHIP
+    if pending.get("telegram_user_id") != query.from_user.id:
+
+        await query.answer(
+            "⛔ This trade does not belong to you.",
+            show_alert=True
+        )
+
+        return
+
+    # CHECK CHAT OWNERSHIP
+    if (
+        query.message
+        and pending.get("telegram_chat_id") != query.message.chat_id
+    ):
+
+        await query.answer(
+            "⛔ This confirmation belongs to another chat.",
+            show_alert=True
+        )
+
+        return
+
+    # CHECK CONFIRMATION MESSAGE
+    if (
+        query.message
+        and pending.get("confirmation_message_id")
+        != query.message.message_id
+    ):
+
+        await query.answer(
+            "⚠️ This confirmation has expired.",
+            show_alert=True
+        )
+
+        return
+
+    # CANCEL TRADE
+    if query.data == "cancel_trade":
+
+        context.user_data.pop("pending_trade", None)
+
+        await query.edit_message_text(
+            "❌ TRADE CANCELLED.\n\n"
+            "This trade was not saved."
+        )
+
+        return
+
+    # CONFIRM TRADE
+    if query.data == "confirm_trade":
+
+        try:
+
+            saved = save_trade(pending)
+
+            # CHECK DUPLICATE
+            if saved is None:
+
+                context.user_data.pop("pending_trade", None)
+
+                await query.edit_message_text(
+                    "⚠️ THIS TRADE HAS ALREADY BEEN SAVED.\n\n"
+                    "BullVanta detected a duplicate screenshot."
+                )
+
+                return
+
+            # CLEAR PENDING TRADE AFTER SUCCESS
+            context.user_data.pop("pending_trade", None)
+
+            await query.edit_message_text(
+                "✅ TRADE CONFIRMED AND SAVED!\n\n"
+                "🐂 Your trade is now stored in BullVanta.\n\n"
+                f"Database Trade ID:\n{saved['id']}"
+            )
+
+            print(
+                "BULLVANTA TRADE SAVED:",
+                saved["id"]
+            )
+
+        except Exception as error:
+
+            print("TRADE SAVE ERROR:", str(error))
+
+            await query.edit_message_text(
+                "❌ TRADE COULD NOT BE SAVED.\n\n"
+                "Your pending trade has not been cleared. "
+                "Please try confirming again."
+            )
+
+        return
+
+    # UNKNOWN CALLBACK
+    await query.edit_message_text(
+        "⚠️ Unknown trade action. Please upload your screenshot again."
+    )
+
+
+print("🐂 BULLVANTA PART 3 LOADED")
+
+
+
+# ==========================================================
+# 🐂 BULLVANTA CELL 10 - PART 4
+# PROFILE, HISTORY, USER DELETION AND ADMIN PANEL
+# ==========================================================
+
+
+# ==========================================================
+# USER PROFILE
+# ==========================================================
+
+async def profile(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    try:
+
+        user_id = register_user(update.effective_user)
+
+        user_result = (
+            supabase.table("users")
+            .select("*")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+
+        if not user_result.data:
+            raise Exception("User profile not found.")
+
+        user = user_result.data[0]
+
+        profile_result = (
+            supabase.table("user_profiles")
+            .select("*")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+
+        if profile_result.data:
+
+            display_name = (
+                profile_result.data[0].get("display_name")
+                or "BullVanta Trader"
+            )
+
+        else:
+
+            display_name = (
+                f"{user.get('first_name') or ''} "
+                f"{user.get('last_name') or ''}"
+            ).strip() or "BullVanta Trader"
+
+            supabase.table("user_profiles").upsert(
+                {
+                    "user_id": user_id,
+                    "display_name": display_name
+                },
+                on_conflict="user_id"
+            ).execute()
+
+        trades_result = (
+            supabase.table("trades")
+            .select("*")
+            .eq("user_id", user_id)
+            .execute()
+        )
+
+        trades = trades_result.data or []
+
+        total = len(trades)
+
+        closed = [
+            trade for trade in trades
+            if trade.get("trade_status") == "closed"
+        ]
+
+        wins = sum(
+            1 for trade in closed
+            if trade.get("outcome") == "win"
+        )
+
+        losses = sum(
+            1 for trade in closed
+            if trade.get("outcome") == "loss"
+        )
+
+        breakeven = sum(
+            1 for trade in closed
+            if trade.get("outcome") == "breakeven"
+        )
+
+        pnl = sum(
+            float(trade.get("pnl_amount") or 0)
+            for trade in closed
+        )
+
+        win_rate = (
+            wins / len(closed) * 100
+            if closed else 0
+        )
+
+        message = (
+            "🐂 BULLVANTA TRADER PROFILE\n\n"
+            f"👤 Name: {display_name}\n"
+            f"🆔 Telegram ID: {update.effective_user.id}\n\n"
+            "📊 TRADING STATISTICS\n\n"
+            f"Total Trades: {total}\n"
+            f"Closed Trades: {len(closed)}\n"
+            f"🏆 Wins: {wins}\n"
+            f"❌ Losses: {losses}\n"
+            f"⚖️ Breakeven: {breakeven}\n"
+            f"📈 Win Rate: {win_rate:.2f}%\n"
+            f"💰 Total P&L: {pnl:.2f}"
+        )
+
+        await clean_command_reply(
+            update,
+            context,
+            message,
+            reply_markup=keyboard
+        )
+
+
+    except Exception as error:
+
+        print("PROFILE ERROR:", str(error))
+
+        await update.message.reply_text(
+            "❌ Could not load your profile."
+        )
+
+
+# ==========================================================
+# TRADE HISTORY
+# ==========================================================
+
+async def history(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    try:
+
+        user_id = register_user(update.effective_user)
+
+        result = (
+            supabase.table("trades")
+            .select("*")
+            .eq("user_id", user_id)
+            .order("created_at", desc=True)
+            .limit(5)
+            .execute()
+        )
+
+        trades = result.data or []
+
+        if not trades:
+
+            await update.message.reply_text(
+                "🐂 YOU HAVEN'T RECORDED ANY TRADES YET."
+            )
+
+            return
+
+        message = "🐂 YOUR RECENT TRADES\n\n"
+
+        for index, trade in enumerate(trades, start=1):
+
+            message += (
+                f"{index}. {trade.get('symbol', 'Unknown')}\n"
+                f"Direction: {trade.get('direction', 'Unknown').upper()}\n"
+                f"Status: {trade.get('trade_status', 'Unknown').upper()}\n"
+                f"Outcome: {trade.get('outcome') or 'Pending'}\n"
+                f"P&L: {trade.get('pnl_amount') or 0}\n"
+                "--------------------------\n"
+            )
+
+        await update.message.reply_text(message)
+
+    except Exception as error:
+
+        print("HISTORY ERROR:", str(error))
+
+        await update.message.reply_text(
+            "❌ Could not load your trade history."
+        )
+
+
+# ==========================================================
+# USER TRADE DELETION
+# USERS CAN DELETE ONLY THEIR OWN TRADES
+# ==========================================================
+
+async def delete_my_trade(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    try:
+
+        user_id = register_user(update.effective_user)
+
+        result = (
+            supabase.table("trades")
+            .select("id,symbol,direction,trade_status,pnl_amount,created_at")
+            .eq("user_id", user_id)
+            .order("created_at", desc=True)
+            .limit(10)
+            .execute()
+        )
+
+        trades = result.data or []
+
+        if not trades:
+
+            await update.message.reply_text(
+                "🐂 YOU HAVE NO TRADES TO DELETE."
+            )
+
+            return
+
+        message = (
+            "🗑️ YOUR TRADE HISTORY\n\n"
+            "Select the trade you want to delete.\n"
+            "You can only delete your own trades."
+        )
+
+        keyboard = []
+
+        for trade in trades:
+
+            label = (
+                f"{trade.get('symbol', 'Unknown')} | "
+                f"{trade.get('direction', 'Unknown').upper()} | "
+                f"{trade.get('pnl_amount') or 0}"
+            )
+
+            keyboard.append([
+                InlineKeyboardButton(
+                    label,
+                    callback_data=f"user_del:{trade['id']}"
+                )
+            ])
+
+        await update.message.reply_text(
+            message,
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+
+    except Exception as error:
+
+        print("USER DELETE LIST ERROR:", str(error))
+
+        await update.message.reply_text(
+            "❌ Could not load your trades for deletion."
+        )
+
+
+# ==========================================================
+# USER TRADE DELETION CALLBACK
+# ==========================================================
+
+async def user_delete_callback(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    query = update.callback_query
+
+    await query.answer()
+
+    user_id = register_user(query.from_user)
+
+    data = query.data
+
+    # SELECT A TRADE TO DELETE
+    if data.startswith("user_del:"):
+
+        trade_id = data.split(":", 1)[1]
+
+        result = (
+            supabase.table("trades")
+            .select("id,symbol,direction,pnl_amount")
+            .eq("id", trade_id)
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+
+        if not result.data:
+
+            await query.edit_message_text(
+                "⛔ Trade not found or it does not belong to you."
+            )
+
+            return
+
+        trade = result.data[0]
+
+        context.user_data["user_pending_delete"] = trade_id
+
+        keyboard = [[
+            InlineKeyboardButton(
+                "🗑️ CONFIRM DELETE",
+                callback_data=f"user_del_confirm:{trade_id}"
+            ),
+            InlineKeyboardButton(
+                "CANCEL",
+                callback_data="user_del_cancel"
+            )
+        ]]
+
+        await query.edit_message_text(
+            "⚠️ DELETE YOUR TRADE?\n\n"
+            f"Symbol: {trade.get('symbol')}\n"
+            f"Direction: {trade.get('direction')}\n"
+            f"P&L: {trade.get('pnl_amount') or 0}\n\n"
+            "This action cannot be undone.",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+
+        return
+
+    # CANCEL USER DELETION
+    if data == "user_del_cancel":
+
+        context.user_data.pop("user_pending_delete", None)
+
+        await query.edit_message_text(
+            "❌ DELETION CANCELLED.\n\n"
+            "Your trade remains in your history."
+        )
+
+        return
+
+    # CONFIRM USER DELETION
+    if data.startswith("user_del_confirm:"):
+
+        trade_id = data.split(":", 1)[1]
+
+        if context.user_data.get("user_pending_delete") != trade_id:
+
+            await query.edit_message_text(
+                "⚠️ This deletion request has expired."
+            )
+
+            return
+
+        result = (
+            supabase.table("trades")
+            .delete()
+            .eq("id", trade_id)
+            .eq("user_id", user_id)
+            .execute()
+        )
+
+        context.user_data.pop("user_pending_delete", None)
+
+        if not result.data:
+
+            await query.edit_message_text(
+                "❌ Trade could not be deleted or was not found."
+            )
+
+            return
+
+        await query.edit_message_text(
+            "✅ TRADE DELETED SUCCESSFULLY!\n\n"
+            "🐂 Your trade history has been updated."
+        )
+
+        return
+
+
+# ==========================================================
+# ADMIN CONFIGURATION
+# ==========================================================
+
+def is_admin(update):
+
+    return (
+        update.effective_user
+        and update.effective_user.id in ADMIN_IDS
+    )
+
+
+# ==========================================================
+# ADMIN HOME
+# ==========================================================
+
+async def admin(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    if not is_admin(update):
+
+        await update.message.reply_text(
+            "⛔ ADMIN ACCESS DENIED."
+        )
+
+        return
+
+    await update.message.reply_text(
+        "🐂 BULLVANTA ADMIN PANEL\n\n"
+        "AVAILABLE COMMANDS:\n\n"
+        "/admin_history - View recent trades\n"
+        "/delete_trade ID - Delete one trade\n"
+        "/delete_all_history - Delete all trades\n\n"
+        "⚠️ Deletion is permanent."
+    )
+
+
+# ==========================================================
+# ADMIN TRADE HISTORY
+# ==========================================================
+
+async def admin_history(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not is_admin(update):
+
+        await update.message.reply_text(
+            "⛔ ADMIN ACCESS DENIED."
+        )
+
+        return
+
+    try:
+
+        result = (
+            supabase.table("trades")
+            .select(
+                "id,user_id,symbol,direction,trade_status,pnl_amount,created_at"
+            )
+            .order("created_at", desc=True)
+            .limit(20)
+            .execute()
+        )
+
+        trades = result.data or []
+
+        if not trades:
+
+            await update.message.reply_text(
+                "🐂 NO TRADES FOUND."
+            )
+
+            return
+
+        message = (
+            "🐂 BULLVANTA ADMIN — RECENT TRADES\n\n"
+        )
+
+        for index, trade in enumerate(trades, start=1):
+
+            message += (
+                f"{index}. {trade.get('symbol', 'Unknown')}\n"
+                f"Direction: {trade.get('direction', 'Unknown')}\n"
+                f"Status: {trade.get('trade_status', 'Unknown')}\n"
+                f"P&L: {trade.get('pnl_amount') or 0}\n"
+                f"Trade ID: {trade.get('id')}\n"
+                "--------------------------\n"
+            )
+
+        message += "\nUse:\n/delete_trade TRADE_ID"
+
+        await update.message.reply_text(message)
+
+    except Exception as error:
+
+        print("ADMIN HISTORY ERROR:", str(error))
+
+        await update.message.reply_text(
+            "❌ Could not load admin history."
+        )
+
+
+# ==========================================================
+# DELETE ONE TRADE - ADMIN
+# ==========================================================
+
+async def delete_trade(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not is_admin(update):
+
+        await update.message.reply_text(
+            "⛔ ADMIN ACCESS DENIED."
+        )
+
+        return
+
+    if not context.args:
+
+        await update.message.reply_text(
+            "USAGE:\n/delete_trade TRADE_ID"
+        )
+
+        return
+
+    trade_id = context.args[0].strip()
+
+    try:
+
+        result = (
+            supabase.table("trades")
+            .select("id,symbol")
+            .eq("id", trade_id)
+            .limit(1)
+            .execute()
+        )
+
+        if not result.data:
+
+            await update.message.reply_text(
+                "❌ TRADE NOT FOUND."
+            )
+
+            return
+
+        trade = result.data[0]
+
+        context.user_data["admin_pending_delete"] = trade_id
+
+        keyboard = [[
+            InlineKeyboardButton(
+                "🗑️ CONFIRM DELETE",
+                callback_data="admin_delete_trade_confirm"
+            ),
+            InlineKeyboardButton(
+                "CANCEL",
+                callback_data="admin_delete_cancel"
+            )
+        ]]
+
+        await update.message.reply_text(
+            "⚠️ DELETE TRADE?\n\n"
+            f"Symbol: {trade.get('symbol')}\n"
+            f"Trade ID: {trade_id}\n\n"
+            "This action cannot be undone.",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+
+    except Exception as error:
+
+        print("ADMIN DELETE ERROR:", str(error))
+
+        await update.message.reply_text(
+            "❌ Could not prepare trade deletion."
+        )
+
+
+# ==========================================================
+# DELETE ALL HISTORY - ADMIN
+# ==========================================================
+
+async def delete_all_history(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not is_admin(update):
+
+        await update.message.reply_text(
+            "⛔ ADMIN ACCESS DENIED."
+        )
+
+        return
+
+    try:
+
+        result = (
+            supabase.table("trades")
+            .select("id")
+            .limit(1000)
+            .execute()
+        )
+
+        total = len(result.data or [])
+
+        if total == 0:
+
+            await update.message.reply_text(
+                "🐂 THERE ARE NO TRADES TO DELETE."
+            )
+
+            return
+
+        context.user_data["admin_pending_delete_all"] = True
+
+        keyboard = [[
+            InlineKeyboardButton(
+                "⚠️ CONFIRM DELETE ALL",
+                callback_data="admin_delete_all_confirm"
+            ),
+            InlineKeyboardButton(
+                "CANCEL",
+                callback_data="admin_delete_all_cancel"
+            )
+        ]]
+
+        await update.message.reply_text(
+            "🚨 DELETE ALL TRADE HISTORY?\n\n"
+            f"Trades found: {total}\n\n"
+            "This will permanently remove the selected trade history.",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+
+    except Exception as error:
+
+        print("ADMIN DELETE ALL ERROR:", str(error))
+
+        await update.message.reply_text(
+            "❌ Could not prepare history deletion."
+        )
+
+
+# ==========================================================
+# ADMIN DELETE CONFIRMATION CALLBACK
+# ==========================================================
+
+async def admin_delete_callback(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    query = update.callback_query
+
+    if query.from_user.id not in ADMIN_IDS:
+
+        await query.answer(
+            "⛔ ADMIN ACCESS DENIED.",
+            show_alert=True
+        )
+
+        return
+
+    await query.answer()
+
+    data = query.data
+
+    # CANCEL SINGLE TRADE DELETION
+    if data == "admin_delete_cancel":
+
+        context.user_data.pop("admin_pending_delete", None)
+
+        await query.edit_message_text(
+            "❌ DELETION CANCELLED.\n\n"
+            "The trade remains in BullVanta."
+        )
+
+        return
+
+    # CONFIRM SINGLE TRADE DELETION
+    if data == "admin_delete_trade_confirm":
+
+        trade_id = context.user_data.get(
+            "admin_pending_delete"
+        )
+
+        if not trade_id:
+
+            await query.edit_message_text(
+                "⚠️ NO PENDING DELETION FOUND."
+            )
+
+            return
+
+        try:
+
+            result = (
+                supabase.table("trades")
+                .delete()
+                .eq("id", trade_id)
+                .execute()
+            )
+
+            context.user_data.pop(
+                "admin_pending_delete",
+                None
+            )
+
+            if not result.data:
+
+                await query.edit_message_text(
+                    "❌ TRADE NOT FOUND OR COULD NOT BE DELETED."
+                )
+
+                return
+
+            await query.edit_message_text(
+                "✅ TRADE DELETED SUCCESSFULLY!\n\n"
+                f"Trade ID:\n{trade_id}"
+            )
+
+        except Exception as error:
+
+            print("ADMIN DELETE CONFIRM ERROR:", str(error))
+
+            await query.edit_message_text(
+                "❌ TRADE DELETION FAILED."
+            )
+
+        return
+
+    # CANCEL ALL HISTORY DELETION
+    if data == "admin_delete_all_cancel":
+
+        context.user_data.pop(
+            "admin_pending_delete_all",
+            None
+        )
+
+        await query.edit_message_text(
+            "❌ DELETE ALL CANCELLED.\n\n"
+            "Your trade history remains unchanged."
+        )
+
+        return
+
+    # CONFIRM ALL HISTORY DELETION
+    if data == "admin_delete_all_confirm":
+
+        if not context.user_data.get(
+            "admin_pending_delete_all"
+        ):
+
+            await query.edit_message_text(
+                "⚠️ NO PENDING DELETE-ALL REQUEST FOUND."
+            )
+
+            return
+
+        try:
+
+            # FETCH TRADE IDS
+            result = (
+                supabase.table("trades")
+                .select("id")
+                .limit(1000)
+                .execute()
+            )
+
+            trade_ids = [
+                trade["id"]
+                for trade in (result.data or [])
+            ]
+
+            deleted_count = 0
+
+            # DELETE EACH TRADE BY ID
+            for trade_id in trade_ids:
+
+                delete_result = (
+                    supabase.table("trades")
+                    .delete()
+                    .eq("id", trade_id)
+                    .execute()
+                )
+
+                if delete_result.data:
+                    deleted_count += len(delete_result.data)
+
+            context.user_data.pop(
+                "admin_pending_delete_all",
+                None
+            )
+
+            await query.edit_message_text(
+                "✅ TRADE HISTORY DELETION COMPLETED!\n\n"
+                f"Deleted trades: {deleted_count}\n\n"
+                "🐂 BullVanta history has been updated."
+            )
+
+        except Exception as error:
+
+            print("ADMIN DELETE ALL CONFIRM ERROR:", str(error))
+
+            await query.edit_message_text(
+                "❌ COULD NOT COMPLETE HISTORY DELETION.\n\n"
+                "Check the Colab output for the error."
+            )
+
+        return
+
+
+print("🐂 BULLVANTA PART 4 LOADED")
+
+
+
+# ==========================================================
+# 🐂 BULLVANTA CELL 10 - PART 6
+# AUTOMATIC MESSAGE CLEANUP SYSTEM
+# ==========================================================
+
+async def clean_command_reply(update, context, message, **kwargs):
+
+    chat = update.effective_chat
+    user = update.effective_user
+    command_message = update.effective_message
+
+    if not chat or not user:
+        return None
+
+    # FIND PREVIOUS MESSAGES
+    try:
+        previous = (
+            supabase.table("active_messages")
+            .select("message_id, command_message_id")
+            .eq("telegram_user_id", user.id)
+            .eq("chat_id", chat.id)
+            .limit(1)
+            .execute()
+        )
+
+        if previous.data:
+
+            old = previous.data[0]
+
+            old_ids = {
+                old.get("message_id"),
+                old.get("command_message_id")
+            }
+
+            for old_id in old_ids:
+
+                if not old_id:
+                    continue
+
+                if command_message and old_id == command_message.message_id:
+                    continue
+
+                try:
+                    await context.bot.delete_message(
+                        chat_id=chat.id,
+                        message_id=old_id
+                    )
+
+                except Exception as error:
+                    print("OLD MESSAGE CLEANUP:", error)
+
+    except Exception as error:
+        print("MESSAGE LOOKUP ERROR:", error)
+
+    # SEND NEW RESPONSE
+    sent_message = await context.bot.send_message(
+        chat_id=chat.id,
+        text=message,
+        **kwargs
+    )
+
+    # SAVE NEW MESSAGE IDs
+    try:
+
+        supabase.table("active_messages").upsert(
+            {
+                "telegram_user_id": user.id,
+                "chat_id": chat.id,
+                "message_id": sent_message.message_id,
+                "command_message_id": (
+                    command_message.message_id
+                    if command_message else None
+                ),
+                "updated_at": datetime.now().isoformat()
+            },
+            on_conflict="telegram_user_id,chat_id"
+        ).execute()
+
+    except Exception as error:
+        print("MESSAGE TRACKING ERROR:", error)
+
+    return sent_message
+
+
+print("🐂 BULLVANTA PART 6 LOADED")
+
+
+
+
+
+# ==========================================================
+# BULLVANTA CELL 10 - PART 5
+# TELEGRAM MENU, HANDLERS AND BOT STARTUP
+# ==========================================================
+
+from telegram import BotCommandScopeDefault
+
+# ==========================================================
+# START BOT
+# ==========================================================
+
+async def main():
+
+    application = (
+        Application.builder()
+        .token(BOT_TOKEN)
+        .build()
+    )
+
+    # PUBLIC TELEGRAM MENU
+
+    public_commands = [
+        BotCommand("start", "Open BullVanta"),
+        BotCommand("help", "Get help"),
+        BotCommand("profile", "View my profile"),
+        BotCommand("statistics", "View my statistics"),
+        BotCommand("history", "View my trade history"),
+        BotCommand("upload", "Upload a trade screenshot"),
+        BotCommand("delete_my_trade", "Delete my own trade"),
+    ]
+
+    # ADMIN TELEGRAM MENU
+
+    admin_commands = [
+        BotCommand("admin", "Open admin panel"),
+        BotCommand("admin_history", "View all trade history"),
+        BotCommand("delete_trade", "Delete a trade by ID"),
+        BotCommand("delete_all_history", "Delete all trade history"),
+    ]
+
+    # REGISTER PUBLIC COMMANDS
+
+    application.add_handler(
+        CommandHandler("start", start)
+    )
+
+    application.add_handler(
+        CommandHandler("help", help_command)
+    )
+
+    application.add_handler(
+        CommandHandler("profile", profile)
+    )
+
+    application.add_handler(
+        CommandHandler("statistics", profile)
+    )
+
+    application.add_handler(
+        CommandHandler("history", history)
+    )
+
+    application.add_handler(
+        CommandHandler("upload", upload_command)
+    )
+
+    application.add_handler(
+        CommandHandler("delete_my_trade", delete_my_trade)
+    )
+
+    # REGISTER ADMIN COMMANDS
+
+    application.add_handler(
+        CommandHandler("admin", admin)
+    )
+
+    application.add_handler(
+        CommandHandler("admin_history", admin_history)
+    )
+
+    application.add_handler(
+        CommandHandler("delete_trade", delete_trade)
+    )
+
+    application.add_handler(
+        CommandHandler("delete_all_history", delete_all_history)
+    )
+
+    # RECEIVE TRADE SCREENSHOTS
+
+    application.add_handler(
+        MessageHandler(filters.PHOTO, receive_photo)
+    )
+
+    # USER DELETION CALLBACKS
+
+    application.add_handler(
+        CallbackQueryHandler(
+            user_delete_callback,
+            pattern=r"^user_del"
+        )
+    )
+
+    # ADMIN DELETION CALLBACKS
+
+    application.add_handler(
+        CallbackQueryHandler(
+            admin_delete_callback,
+            pattern=r"^admin_delete_"
+        )
+    )
+
+    # TRADE CONFIRMATION CALLBACKS
+
+    application.add_handler(
+        CallbackQueryHandler(
+            button_handler,
+            pattern=r"^(confirm_trade|cancel_trade)$"
+        )
+    )
+
+    # INITIALIZE BOT
+
+    await application.initialize()
+
+    # SET PUBLIC TELEGRAM MENU
+
+    await application.bot.set_my_commands(
+        public_commands,
+        scope=BotCommandScopeDefault()
+    )
+
+    # SET ADMIN TELEGRAM MENU
+
+    await application.bot.set_my_commands(
+        admin_commands,
+        scope=BotCommandScopeChat(
+            chat_id=7352540049
+        )
+    )
+
+    # START BOT
+
+    await application.start()
+
+    await application.updater.start_polling()
+
+    print("🐂 BULLVANTA IS RUNNING!")
+    print("PUBLIC TELEGRAM MENU REGISTERED!")
+    print("ADMIN TELEGRAM MENU REGISTERED!")
+
+    # KEEP BOT RUNNING
+
+    await asyncio.Event().wait()
+
+
+# ==========================================================
+# RUN BULLVANTA
+# ==========================================================
+
+asyncio.get_event_loop().create_task(main())
