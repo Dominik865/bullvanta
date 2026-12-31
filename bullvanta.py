@@ -1600,16 +1600,22 @@ from telegram import BotCommandScopeDefault
 # START BOT
 # ==========================================================
 
-async def main():
+BULLVANTA_APP = None
+
+async def start_bot():
+    global BULLVANTA_APP
+
+    if BULLVANTA_APP is not None:
+        raise RuntimeError("BullVanta is already started.")
 
     application = (
         Application.builder()
         .token(BOT_TOKEN)
         .build()
     )
+    BULLVANTA_APP = application
 
     # PUBLIC TELEGRAM MENU
-
     public_commands = [
         BotCommand("start", "Open BullVanta"),
         BotCommand("help", "Get help"),
@@ -1621,7 +1627,6 @@ async def main():
     ]
 
     # ADMIN TELEGRAM MENU
-
     admin_commands = [
         BotCommand("admin", "Open admin panel"),
         BotCommand("admin_history", "View all trade history"),
@@ -1629,80 +1634,29 @@ async def main():
         BotCommand("delete_all_history", "Delete all trade history"),
     ]
 
-    # REGISTER PUBLIC COMMANDS
+    # PUBLIC COMMAND HANDLERS
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(CommandHandler("profile", profile))
+    application.add_handler(CommandHandler("statistics", profile))
+    application.add_handler(CommandHandler("history", history))
+    application.add_handler(CommandHandler("upload", upload_command))
+    application.add_handler(CommandHandler("delete_my_trade", delete_my_trade))
 
+    # ADMIN COMMAND HANDLERS
+    application.add_handler(CommandHandler("admin", admin))
+    application.add_handler(CommandHandler("admin_history", admin_history))
+    application.add_handler(CommandHandler("delete_trade", delete_trade))
+    application.add_handler(CommandHandler("delete_all_history", delete_all_history))
+
+    # PHOTO AND CALLBACK HANDLERS
+    application.add_handler(MessageHandler(filters.PHOTO, receive_photo))
     application.add_handler(
-        CommandHandler("start", start)
+        CallbackQueryHandler(user_delete_callback, pattern=r"^user_del")
     )
-
     application.add_handler(
-        CommandHandler("help", help_command)
+        CallbackQueryHandler(admin_delete_callback, pattern=r"^admin_delete_")
     )
-
-    application.add_handler(
-        CommandHandler("profile", profile)
-    )
-
-    application.add_handler(
-        CommandHandler("statistics", profile)
-    )
-
-    application.add_handler(
-        CommandHandler("history", history)
-    )
-
-    application.add_handler(
-        CommandHandler("upload", upload_command)
-    )
-
-    application.add_handler(
-        CommandHandler("delete_my_trade", delete_my_trade)
-    )
-
-    # REGISTER ADMIN COMMANDS
-
-    application.add_handler(
-        CommandHandler("admin", admin)
-    )
-
-    application.add_handler(
-        CommandHandler("admin_history", admin_history)
-    )
-
-    application.add_handler(
-        CommandHandler("delete_trade", delete_trade)
-    )
-
-    application.add_handler(
-        CommandHandler("delete_all_history", delete_all_history)
-    )
-
-    # RECEIVE TRADE SCREENSHOTS
-
-    application.add_handler(
-        MessageHandler(filters.PHOTO, receive_photo)
-    )
-
-    # USER DELETION CALLBACKS
-
-    application.add_handler(
-        CallbackQueryHandler(
-            user_delete_callback,
-            pattern=r"^user_del"
-        )
-    )
-
-    # ADMIN DELETION CALLBACKS
-
-    application.add_handler(
-        CallbackQueryHandler(
-            admin_delete_callback,
-            pattern=r"^admin_delete_"
-        )
-    )
-
-    # TRADE CONFIRMATION CALLBACKS
-
     application.add_handler(
         CallbackQueryHandler(
             button_handler,
@@ -1710,43 +1664,56 @@ async def main():
         )
     )
 
-    # INITIALIZE BOT
+    try:
+        await application.initialize()
 
-    await application.initialize()
-
-    # SET PUBLIC TELEGRAM MENU
-
-    await application.bot.set_my_commands(
-        public_commands,
-        scope=BotCommandScopeDefault()
-    )
-
-    # SET ADMIN TELEGRAM MENU
-
-    await application.bot.set_my_commands(
-        admin_commands,
-        scope=BotCommandScopeChat(
-            chat_id=7352540049
+        await application.bot.set_my_commands(
+            public_commands,
+            scope=BotCommandScopeDefault()
         )
-    )
+        await application.bot.set_my_commands(
+            admin_commands,
+            scope=BotCommandScopeChat(chat_id=7352540049)
+        )
 
-    # START BOT
+        await application.start()
+        await application.updater.start_polling()
 
-    await application.start()
+        print("🐂 BULLVANTA IS RUNNING!")
+        print("PUBLIC TELEGRAM MENU REGISTERED!")
+        print("ADMIN TELEGRAM MENU REGISTERED!")
 
-    await application.updater.start_polling()
+    except Exception:
+        try:
+            if application.updater.running:
+                await application.updater.stop()
+            if application.running:
+                await application.stop()
+            await application.shutdown()
+        finally:
+            BULLVANTA_APP = None
+        raise
 
-    print("🐂 BULLVANTA IS RUNNING!")
-    print("PUBLIC TELEGRAM MENU REGISTERED!")
-    print("ADMIN TELEGRAM MENU REGISTERED!")
 
-    # KEEP BOT RUNNING
+async def stop_bot():
+    global BULLVANTA_APP
 
-    await asyncio.Event().wait()
+    application = BULLVANTA_APP
+    if application is None:
+        return
+
+    try:
+        if application.updater is not None and application.updater.running:
+            await application.updater.stop()
+
+        if application.running:
+            await application.stop()
+
+        await application.shutdown()
+        print("🐂 BULLVANTA STOPPED CLEANLY.")
+
+    finally:
+        BULLVANTA_APP = None
 
 
-# ==========================================================
-# RUN BULLVANTA
-# ==========================================================
-
-asyncio.get_event_loop().create_task(main())
+# Startup is controlled by the Colab launcher/updater cell.
