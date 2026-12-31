@@ -1724,22 +1724,17 @@ async def post_trade_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
         symbol = args[0].upper()
         direction = args[1].lower()
         timeframe = args[2].upper()
-
         if direction not in ("buy", "sell"):
             await update.message.reply_text("Direction must be BUY or SELL.")
             return
 
-        entry = clean_number(args[3])
-        stop = clean_number(args[4])
-        target = clean_number(args[5])
-
-        if entry is None or stop is None or target is None:
+        entry, stop, target = [clean_number(x) for x in args[3:6]]
+        if any(x is None for x in (entry, stop, target)):
             await update.message.reply_text("Entry, stop loss and target must be valid numbers.")
             return
 
         analysis = " ".join(args[6:]).strip()[:1000] or None
         user_id = register_user(update.effective_user)
-
         result = supabase.table("trade_calls").insert({
             "user_id": user_id,
             "symbol": symbol,
@@ -1755,36 +1750,32 @@ async def post_trade_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not result.data:
             raise Exception("Trade call was not returned after saving.")
 
+        call_id = result.data[0].get("id", "unknown")
         await update.message.reply_text(
-            "✅ TRADE CALL PUBLISHED TO BULLVANTA COMMUNITY!\\n\\n"
+            "✅ TRADE CALL PUBLISHED!\\n\\n"
+            f"Call ID: {call_id}\\n"
             f"📊 {symbol} | {direction.upper()} | {timeframe}\\n"
             f"Entry: {entry}\\nStop loss: {stop}\\nTarget: {target}\\n"
             + (f"Analysis: {analysis}\\n" if analysis else "")
             + "\\nMembers can view it using /tradecalls."
         )
-
     except Exception as error:
         print("POST TRADE CALL ERROR:", repr(error))
         await update.message.reply_text("❌ Could not publish the trade call. Please try again.")
 
 
 async def trade_calls(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Show the latest community trade calls."""
+    """Show the latest active community trade calls."""
     try:
         result = (
-            supabase.table("trade_calls")
-            .select("*")
-            .eq("status", "active")
-            .order("created_at", desc=True)
-            .limit(10)
-            .execute()
+            supabase.table("trade_calls").select("*")
+            .eq("status", "active").order("created_at", desc=True)
+            .limit(10).execute()
         )
-
         calls = result.data or []
         if not calls:
             await update.message.reply_text(
-                "🐂 BULLVANTA TRADE CALLS\\n\\n"
-                "No active community calls yet.\\n"
+                "🐂 BULLVANTA TRADE CALLS\\n\\nNo active community calls yet.\\n"
                 "Be the first to share a setup with /postcall."
             )
             return
@@ -1792,21 +1783,145 @@ async def trade_calls(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lines = ["🐂 BULLVANTA COMMUNITY TRADE CALLS", ""]
         for call in calls:
             lines.extend([
+                f"🆔 Call ID: {call.get('id', 'N/A')}",
                 f"📊 {call.get('symbol', 'N/A')} | {str(call.get('direction', '')).upper()} | {call.get('timeframe') or 'N/A'}",
                 f"Entry: {call.get('entry_price') if call.get('entry_price') is not None else 'N/A'}",
                 f"Stop: {call.get('stop_loss') if call.get('stop_loss') is not None else 'N/A'}",
                 f"Target: {call.get('take_profit') if call.get('take_profit') is not None else 'N/A'}",
                 f"Analysis: {call.get('analysis') or 'Not provided'}",
-                f"Posted: {call.get('created_at', '')}",
                 "— — —"
             ])
-
         lines.append("Post yours with /postcall.")
         await update.message.reply_text("\\n".join(lines))
-
     except Exception as error:
         print("TRADE CALLS ERROR:", repr(error))
         await update.message.reply_text("❌ Could not load community trade calls.")
+
+
+async def call_history(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Show recent active and completed community calls."""
+    try:
+        result = (
+            supabase.table("trade_calls").select("*")
+            .order("created_at", desc=True).limit(20).execute()
+        )
+        calls = result.data or []
+        if not calls:
+            await update.message.reply_text("No trade calls have been published yet.")
+            return
+        lines = ["🐂 BULLVANTA TRADE CALL HISTORY", ""]
+        for call in calls:
+            lines.extend([
+                f"🆔 {call.get('id', 'N/A')}",
+                f"{call.get('symbol', 'N/A')} | {str(call.get('direction', '')).upper()} | {call.get('timeframe') or 'N/A'}",
+                f"Status: {str(call.get('status', 'unknown')).replace('_', ' ').upper()}",
+                "— — —"
+            ])
+        await update.message.reply_text("\\n".join(lines))
+    except Exception as error:
+        print("CALL HISTORY ERROR:", repr(error))
+        await update.message.reply_text("❌ Could not load trade call history.")
+
+
+async def _get_manageable_call(update, call_id):
+    """Return a call only when the requester owns it or is the admin."""
+    if not call_id:
+        await update.message.reply_text("Please provide a Call ID.")
+        return None
+    result = (
+        supabase.table("trade_calls").select("*")
+        .eq("id", call_id).limit(1).execute()
+    )
+    rows = result.data or []
+    if not rows:
+        await update.message.reply_text("❌ Trade call not found. Check the Call ID.")
+        return None
+    call = rows[0]
+    requester = update.effective_user
+    requester_db_id = register_user(requester)
+    if requester.id not in ADMIN_IDS and call.get("user_id") != requester_db_id:
+        await update.message.reply_text("❌ Only the call owner or BullVanta admin can manage this call.")
+        return None
+    return call
+
+
+async def _change_call_status(update, context, new_status, status_label):
+    try:
+        call_id = (context.args or [None])[0]
+        call = await _get_manageable_call(update, call_id)
+        if not call:
+            return
+        if call.get("status") != "active":
+            await update.message.reply_text("This call is already completed and cannot be changed.")
+            return
+        result = (
+            supabase.table("trade_calls")
+            .update({"status": new_status, "updated_at": datetime.now(timezone.utc).isoformat()})
+            .eq("id", call_id).execute()
+        )
+        if not result.data:
+            raise Exception("No trade call row was updated.")
+        await update.message.reply_text(
+            f"✅ CALL UPDATED: {status_label}\\n"
+            f"{call.get('symbol')} {str(call.get('direction', '')).upper()}\\n"
+            f"Call ID: {call_id}"
+        )
+    except Exception as error:
+        print("CHANGE CALL STATUS ERROR:", repr(error))
+        await update.message.reply_text("❌ Could not update this trade call.")
+
+
+async def close_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await _change_call_status(update, context, "closed", "MANUALLY CLOSED")
+
+
+async def target_hit(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await _change_call_status(update, context, "target_hit", "TARGET HIT")
+
+
+async def stop_loss_hit(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await _change_call_status(update, context, "stop_loss_hit", "STOP LOSS HIT")
+
+
+async def update_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Edit an active call; only its owner or the admin may do so."""
+    try:
+        args = context.args or []
+        if len(args) < 7:
+            await update.message.reply_text(
+                "Format:\\n/updatecall CALL_ID SYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]"
+            )
+            return
+        call_id, symbol, direction, timeframe = args[0], args[1].upper(), args[2].lower(), args[3].upper()
+        if direction not in ("buy", "sell"):
+            await update.message.reply_text("Direction must be BUY or SELL.")
+            return
+        entry, stop, target = [clean_number(x) for x in args[4:7]]
+        if any(x is None for x in (entry, stop, target)):
+            await update.message.reply_text("Entry, stop loss and target must be valid numbers.")
+            return
+        call = await _get_manageable_call(update, call_id)
+        if not call:
+            return
+        if call.get("status") != "active":
+            await update.message.reply_text("Only active calls can be updated.")
+            return
+        analysis = " ".join(args[7:]).strip()[:1000] or None
+        result = (
+            supabase.table("trade_calls").update({
+                "symbol": symbol, "direction": direction, "timeframe": timeframe,
+                "entry_price": entry, "stop_loss": stop, "take_profit": target,
+                "analysis": analysis, "updated_at": datetime.now(timezone.utc).isoformat()
+            }).eq("id", call_id).execute()
+        )
+        if not result.data:
+            raise Exception("No trade call row was updated.")
+        await update.message.reply_text(f"✅ Trade call updated successfully.\\nCall ID: {call_id}")
+    except Exception as error:
+        print("UPDATE CALL ERROR:", repr(error))
+        await update.message.reply_text("❌ Could not update this trade call.")
+
+
 
 
 
@@ -1853,6 +1968,13 @@ async def start_bot():
         BotCommand("history", "View my trade history"),
         BotCommand("upload", "Upload a trade screenshot"),
         BotCommand("delete_my_trade", "Delete my own trade"),
+        BotCommand("postcall", "Publish a community trade call"),
+        BotCommand("tradecalls", "View active trade calls"),
+        BotCommand("callhistory", "View completed and active calls"),
+        BotCommand("closecall", "Manually close your call"),
+        BotCommand("targethit", "Mark your call target hit"),
+        BotCommand("stoplosshit", "Mark your call stop loss hit"),
+        BotCommand("updatecall", "Update your active call"),
     ]
 
     # ADMIN TELEGRAM MENU
@@ -1869,6 +1991,11 @@ async def start_bot():
     application.add_handler(CommandHandler("profile", profile))
     application.add_handler(CommandHandler("postcall", post_trade_call))
     application.add_handler(CommandHandler("tradecalls", trade_calls))
+    application.add_handler(CommandHandler("callhistory", call_history))
+    application.add_handler(CommandHandler("closecall", close_call))
+    application.add_handler(CommandHandler("targethit", target_hit))
+    application.add_handler(CommandHandler("stoplosshit", stop_loss_hit))
+    application.add_handler(CommandHandler("updatecall", update_call))
     application.add_handler(CommandHandler("statistics", profile))
     application.add_handler(CommandHandler("setname", set_display_name))
     application.add_handler(CommandHandler("setbio", set_bio))
