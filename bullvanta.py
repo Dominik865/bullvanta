@@ -820,6 +820,46 @@ def render_trade_result_card(trade, display_name, output_path):
     return output_path
 
 
+
+async def journal_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    action = (query.data or "").split(":", 1)[-1]
+    if action == "add":
+        await add_trade_command(update, context)
+        return
+    if action == "dashboard":
+        await dashboard(update, context)
+        return
+    if action == "history":
+        try:
+            user_id = register_user(query.from_user)
+            result = (supabase.table("trades").select("*")
+                      .eq("user_id", user_id)
+                      .order("created_at", desc=True).limit(10).execute())
+            trades = result.data or []
+            if not trades:
+                await query.message.reply_text("📚 Your journal is empty. Choose Record Trade to add your first trade.")
+                return
+            lines = ["🐂 YOUR TRADE JOURNAL", ""]
+            for item in trades:
+                lines.append(
+                    f"{item.get('symbol','—')} · {str(item.get('direction','—')).upper()} · "
+                    f"{str(item.get('trade_status','—')).upper()}\n"
+                    f"P&L: {float(item.get('pnl_amount') or 0):,.2f} {item.get('currency') or ''}\n"
+                    f"ID: {item.get('id')}"
+                )
+                lines.append("──────────────")
+            await query.message.reply_text("\n".join(lines))
+        except Exception as error:
+            print("JOURNAL HISTORY CALLBACK ERROR:", repr(error))
+            await query.message.reply_text("❌ Could not load your trade history.")
+        return
+    await query.message.reply_text("⚠️ Unknown journal action.")
+
+
+
+
 async def dashboard(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         user_id = register_user(update.effective_user)
@@ -2545,6 +2585,7 @@ async def start_bot():
     application.add_handler(CommandHandler("dashboard", dashboard))
     application.add_handler(CommandHandler("addtrade", add_trade_command))
     application.add_handler(CommandHandler("card", generate_trade_card))
+    application.add_handler(CallbackQueryHandler(journal_callback, pattern=r"^journal:"))
     application.add_handler(CommandHandler("calls", calls_menu))
     application.add_handler(CommandHandler("postcall", post_trade_call))
     application.add_handler(CommandHandler("tradecalls", trade_calls))
