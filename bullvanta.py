@@ -1291,11 +1291,11 @@ async def profile(update: Update, context: ContextTypes.DEFAULT_TYPE):
         wins = sum(item["wins"] for item in stats["currencies"].values())
         losses = sum(item["losses"] for item in stats["currencies"].values())
         breakeven = sum(item["breakeven"] for item in stats["currencies"].values())
-        closed_with_pnl = sum(item["closed_trades_with_pnl"] for item in stats["currencies"].values())
         win_rate = (
             wins / (wins + losses) * 100
             if wins + losses else None
         )
+        win_rate_display = f"{win_rate:.2f}%" if win_rate is not None else "—"
         pnl_display = (
             f"{next(iter(stats['currencies'].values()))['net_pnl']:.2f} {stats['single_currency']}"
             if stats["single_currency"]
