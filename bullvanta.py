@@ -389,7 +389,7 @@ async def receive_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"📍 Entry Price: {entry if entry is not None else 'Not detected'}\n"
             f"🎯 Exit Price: {exit_price if exit_price is not None else 'Not detected'}\n"
             f"💰 Profit/Loss: {pnl if pnl is not None else 'Not detected'}\n"
-            f"📌 Status: {trade['trade_status'].upper()}\n\n"
+            f"📌 Status: {'NEEDS CONFIRMATION' if trade.get('needs_status_confirmation') else trade['trade_status'].upper()}\n\n"
             "Please check the details before confirming."
         )
 
@@ -583,13 +583,13 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ) if selected_status == "closed" else None
 
         preview = (
-            "🐂 BULLVANTA TRADE DETECTED!\\n\\n"
-            f"📊 Symbol: {pending.get('symbol') or 'Not detected'}\\n"
-            f"📈 Direction: {(pending.get('direction') or 'Not detected').upper()}\\n"
-            f"📍 Entry Price: {pending.get('entry_price') if pending.get('entry_price') is not None else 'Not detected'}\\n"
-            f"🎯 Exit Price: {pending.get('exit_price') if pending.get('exit_price') is not None else 'Not detected'}\\n"
-            f"💰 Profit/Loss: {pending.get('pnl_amount') if pending.get('pnl_amount') is not None else 'Not detected'}\\n"
-            f"📌 Status: {selected_status.upper()}\\n\\n"
+            "🐂 BULLVANTA TRADE DETECTED!\n\n"
+            f"📊 Symbol: {pending.get('symbol') or 'Not detected'}\n"
+            f"📈 Direction: {(pending.get('direction') or 'Not detected').upper()}\n"
+            f"📍 Entry Price: {pending.get('entry_price') if pending.get('entry_price') is not None else 'Not detected'}\n"
+            f"🎯 Exit Price: {pending.get('exit_price') if pending.get('exit_price') is not None else 'Not detected'}\n"
+            f"💰 Profit/Loss: {pending.get('pnl_amount') if pending.get('pnl_amount') is not None else 'Not detected'}\n"
+            f"📌 Status: {selected_status.upper()}\n\n"
             "Please check the details before confirming."
         )
         keyboard = [[
@@ -1971,8 +1971,8 @@ async def calls_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
          InlineKeyboardButton("📚 Call History", callback_data="call_menu:history")]
     ])
     text = (
-        "🐂 BULLVANTA COMMUNITY CALLS\\n\\n"
-        "Your central trade-call control centre.\\n"
+        "🐂 BULLVANTA COMMUNITY CALLS\n\n"
+        "Your central trade-call control centre.\n"
         "Browse setups, publish a call, manage your calls or review past results."
     )
     await update.effective_message.reply_text(text, reply_markup=keyboard)
@@ -1984,9 +1984,9 @@ async def post_trade_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
         args = context.args or []
         if len(args) < 6:
             await update.message.reply_text(
-                "🐂 POST A TRADE CALL\\n\\n"
-                "Format:\\n/postcall SYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]\\n\\n"
-                "Example:\\n/postcall XAUUSD BUY 4H 2650 2635 2690 Daily trend aligned"
+                "🐂 POST A TRADE CALL\n\n"
+                "Format:\n/postcall SYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]\n\n"
+                "Example:\n/postcall XAUUSD BUY 4H 2650 2635 2690 Daily trend aligned"
             )
             return
 
@@ -2021,12 +2021,12 @@ async def post_trade_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         call_id = result.data[0].get("id", "unknown")
         await update.message.reply_text(
-            "✅ TRADE CALL PUBLISHED!\\n\\n"
-            f"Call ID: {call_id}\\n"
-            f"📊 {symbol} | {direction.upper()} | {timeframe}\\n"
-            f"Entry: {entry}\\nStop loss: {stop}\\nTarget: {target}\\n"
-            + (f"Analysis: {analysis}\\n" if analysis else "")
-            + "\\nMembers can view it using /tradecalls."
+            "✅ TRADE CALL PUBLISHED!\n\n"
+            f"Call ID: {call_id}\n"
+            f"📊 {symbol} | {direction.upper()} | {timeframe}\n"
+            f"Entry: {entry}\nStop loss: {stop}\nTarget: {target}\n"
+            + (f"Analysis: {analysis}\n" if analysis else "")
+            + "\nMembers can view it using /tradecalls."
         )
     except Exception as error:
         print("POST TRADE CALL ERROR:", repr(error))
@@ -2083,9 +2083,9 @@ async def trade_call_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
             if section == "publish":
                 context.user_data["pending_call_publish"] = True
                 await query.message.reply_text(
-                    "➕ PUBLISH A TRADE CALL\\n\\n"
-                    "Reply in this format:\\nSYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]\\n\\n"
-                    "Example:\\nXAUUSD BUY 4H 2650 2635 2690 Daily trend aligned",
+                    "➕ PUBLISH A TRADE CALL\n\n"
+                    "Reply in this format:\nSYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]\n\n"
+                    "Example:\nXAUUSD BUY 4H 2650 2635 2690 Daily trend aligned",
                     reply_markup=ForceReply(selective=True)
                 )
                 return
@@ -2096,7 +2096,7 @@ async def trade_call_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
                     [InlineKeyboardButton("👤 My Calls", callback_data="call_menu:mine"),
                      InlineKeyboardButton("📚 Call History", callback_data="call_menu:history")]
                 ])
-                await query.message.reply_text("🐂 BULLVANTA COMMUNITY CALLS\\n\\nChoose an action:", reply_markup=keyboard)
+                await query.message.reply_text("🐂 BULLVANTA COMMUNITY CALLS\n\nChoose an action:", reply_markup=keyboard)
                 return
             requester_id = register_user(query.from_user)
             q = supabase.table("trade_calls").select("*").order("created_at", desc=True).limit(20)
@@ -2114,21 +2114,21 @@ async def trade_call_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
             rows = q.execute().data or []
             if not rows:
                 await query.message.reply_text(
-                    heading + "\\n\\nNo calls found.",
+                    heading + "\n\nNo calls found.",
                     reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Calls Menu", callback_data="call_menu:home")]])
                 )
                 return
-            await query.message.reply_text(heading + f"\\nShowing {len(rows)} call(s).")
+            await query.message.reply_text(heading + f"\nShowing {len(rows)} call(s).")
             for item in rows:
                 cid = item.get("id")
                 state = str(item.get("status", "unknown")).replace("_", " ").upper()
                 card = (
-                    f"🐂 BULLVANTA TRADE CALL\\n📍 {state}\\n\\n"
-                    f"📊 {item.get('symbol', 'N/A')} · {str(item.get('direction', '')).upper()}\\n"
-                    f"⏱ {item.get('timeframe') or 'N/A'}\\n"
-                    f"🟦 Entry: {item.get('entry_price') if item.get('entry_price') is not None else 'N/A'}\\n"
-                    f"🛑 Stop: {item.get('stop_loss') if item.get('stop_loss') is not None else 'N/A'}\\n"
-                    f"🎯 Target: {item.get('take_profit') if item.get('take_profit') is not None else 'N/A'}\\n"
+                    f"🐂 BULLVANTA TRADE CALL\n📍 {state}\n\n"
+                    f"📊 {item.get('symbol', 'N/A')} · {str(item.get('direction', '')).upper()}\n"
+                    f"⏱ {item.get('timeframe') or 'N/A'}\n"
+                    f"🟦 Entry: {item.get('entry_price') if item.get('entry_price') is not None else 'N/A'}\n"
+                    f"🛑 Stop: {item.get('stop_loss') if item.get('stop_loss') is not None else 'N/A'}\n"
+                    f"🎯 Target: {item.get('take_profit') if item.get('take_profit') is not None else 'N/A'}\n"
                     f"📝 {item.get('analysis') or 'No analysis provided'}"
                 )
                 await query.message.reply_text(
@@ -2235,18 +2235,18 @@ async def trade_call_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
                 raise Exception("No trade call row was updated.")
             status_label = new_status.replace("_", " ").upper()
             await query.message.edit_text(
-                f"🐂 BULLVANTA TRADE DETAILS\\n\\n"
-                f"📊 {call.get('symbol', 'N/A')} · {str(call.get('direction', '')).upper()}\\n"
-                f"📍 Status: {status_label}\\n\\n"
-                f"🟦 Entry: {call.get('entry_price')}\\n"
-                f"🛑 Stop Loss: {call.get('stop_loss')}\\n"
-                f"🎯 Take Profit: {call.get('take_profit')}\\n"
-                f"🆔 Call ID: {call_id}\\n\\n"
+                f"🐂 BULLVANTA TRADE DETAILS\n\n"
+                f"📊 {call.get('symbol', 'N/A')} · {str(call.get('direction', '')).upper()}\n"
+                f"📍 Status: {status_label}\n\n"
+                f"🟦 Entry: {call.get('entry_price')}\n"
+                f"🛑 Stop Loss: {call.get('stop_loss')}\n"
+                f"🎯 Take Profit: {call.get('take_profit')}\n"
+                f"🆔 Call ID: {call_id}\n\n"
                 f"✅ Status updated successfully."
             )
             await query.message.reply_text(
-                f"✅ CALL UPDATED: {status_label}\\n"
-                f"{call.get('symbol')} {str(call.get('direction', '')).upper()}\\n"
+                f"✅ CALL UPDATED: {status_label}\n"
+                f"{call.get('symbol')} {str(call.get('direction', '')).upper()}\n"
                 f"Call ID: {call_id}"
             )
             return
@@ -2273,7 +2273,7 @@ async def call_history(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"Status: {str(call.get('status', 'unknown')).replace('_', ' ').upper()}",
                 "— — —"
             ])
-        await update.message.reply_text("\\n".join(lines))
+        await update.message.reply_text("\n".join(lines))
     except Exception as error:
         print("CALL HISTORY ERROR:", repr(error))
         await update.message.reply_text("❌ Could not load trade call history.")
@@ -2318,8 +2318,8 @@ async def _change_call_status(update, context, new_status, status_label):
         if not result.data:
             raise Exception("No trade call row was updated.")
         await update.message.reply_text(
-            f"✅ CALL UPDATED: {status_label}\\n"
-            f"{call.get('symbol')} {str(call.get('direction', '')).upper()}\\n"
+            f"✅ CALL UPDATED: {status_label}\n"
+            f"{call.get('symbol')} {str(call.get('direction', '')).upper()}\n"
             f"Call ID: {call_id}"
         )
     except Exception as error:
@@ -2345,7 +2345,7 @@ async def update_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
         args = context.args or []
         if len(args) < 7:
             await update.message.reply_text(
-                "Format:\\n/updatecall CALL_ID SYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]"
+                "Format:\n/updatecall CALL_ID SYMBOL BUY/SELL TIMEFRAME ENTRY STOP TARGET [analysis]"
             )
             return
         call_id, symbol, direction, timeframe = args[0], args[1].upper(), args[2].lower(), args[3].upper()
@@ -2372,7 +2372,7 @@ async def update_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         if not result.data:
             raise Exception("No trade call row was updated.")
-        await update.message.reply_text(f"✅ Trade call updated successfully.\\nCall ID: {call_id}")
+        await update.message.reply_text(f"✅ Trade call updated successfully.\nCall ID: {call_id}")
     except Exception as error:
         print("UPDATE CALL ERROR:", repr(error))
         await update.message.reply_text("❌ Could not update this trade call.")
@@ -2409,8 +2409,8 @@ async def menu_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.user_data.pop("pending_call_publish", None)
             call_id = saved.data[0].get("id")
             await update.message.reply_text(
-                f"✅ TRADE CALL PUBLISHED\\n\\n{symbol} · {direction.upper()} · {timeframe}\\n"
-                f"Entry: {entry} | Stop: {stop} | Target: {target}\\nCall ID: {call_id}",
+                f"✅ TRADE CALL PUBLISHED\n\n{symbol} · {direction.upper()} · {timeframe}\n"
+                f"Entry: {entry} | Stop: {stop} | Target: {target}\nCall ID: {call_id}",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("📡 Browse Active Calls", callback_data="call_menu:browse")],
                     [InlineKeyboardButton("🏠 Calls Menu", callback_data="call_menu:home")]
@@ -2456,9 +2456,9 @@ async def menu_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 raise Exception("No active call row was updated.")
             context.user_data.pop("pending_call_update", None)
             await update.message.reply_text(
-                f"✅ TRADE CALL UPDATED\\n"
-                f"{symbol} {direction.upper()} · {timeframe}\\n"
-                f"Entry: {entry} | Stop: {stop} | Target: {target}\\n"
+                f"✅ TRADE CALL UPDATED\n"
+                f"{symbol} {direction.upper()} · {timeframe}\n"
+                f"Entry: {entry} | Stop: {stop} | Target: {target}\n"
                 f"Call ID: {call_id}"
             )
         except Exception as error:
