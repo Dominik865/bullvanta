@@ -21,10 +21,21 @@ def test_symbol_is_normalized():
     assert valid_trade().symbol == "XAUUSD"
 
 
+def test_blank_symbol_is_rejected_after_trimming():
+    with pytest.raises(ValidationError):
+        valid_trade(symbol="   ")
+
+
 def test_trade_accepts_positive_prices_and_quantity():
     trade = valid_trade()
     assert trade.entry_price == Decimal("2650.5")
     assert trade.quantity == Decimal("0.2")
+
+
+@pytest.mark.parametrize("field", ["entry_price", "quantity", "risk_amount"])
+def test_non_finite_numeric_values_are_rejected(field):
+    with pytest.raises(ValidationError):
+        valid_trade(**{field: "NaN"})
 
 
 def test_zero_entry_price_is_rejected():
