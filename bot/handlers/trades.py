@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, ConversationHandler
-from database.repository import add_trade, list_trades, performance_summary, close_trade
+from database.repository import add_trade, list_trades, performance_summary, close_trade, update_trade_notes
 
 SYMBOL, SIDE, ENTRY, QUANTITY, RISK = range(5)
 
@@ -97,7 +97,7 @@ async def show_journal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             lines = ["📒 *YOUR RECENT TRADES*"]
             for t in trades:
-                lines.append(f"• {t['symbol']} · {t['side'].upper()} · {t['status'].upper()} · Entry {t['entry_price']} · ID `{t['id'][:8]}`")
+                lines.append(f"• {t['symbol']} · {t['side'].upper()} · {t['status'].upper()} · Entry {t['entry_price']}\\n  ID: `{t['id']}`" )
             message = "\n".join(lines)
         await update.effective_message.reply_text(message, parse_mode="Markdown", reply_markup=InlineKeyboardMarkup([
             [InlineKeyboardButton("➕ Add Trade", callback_data="add_trade")],
@@ -158,3 +158,21 @@ async def close_price(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         await update.effective_message.reply_text("I couldn't close that trade.")
     return ConversationHandler.END
+
+
+async def note_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Usage: /note TRADE_UUID your note text"""
+    if not update.effective_message:
+        return
+    args = context.args or []
+    if len(args) < 2:
+        await update.effective_message.reply_text("Usage: /note TRADE_UUID your note text\\nCopy the full trade ID from your journal.")
+        return
+    trade_id, notes = args[0], " ".join(args[1:])
+    try:
+        saved = await __import__("asyncio").to_thread(update_trade_notes, update.effective_user, trade_id, notes)
+        await update.effective_message.reply_text(f"✅ Notes updated for {saved['symbol']}.")
+    except ValueError as exc:
+        await update.effective_message.reply_text(str(exc))
+    except Exception:
+        await update.effective_message.reply_text("I couldn't update those notes. Please check the database connection.")
