@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 
 from supabase import create_client
 from report_import import parse_trade_report
+from performance import calculate_performance
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip()
 SUPABASE_KEY = (
@@ -1284,36 +1285,23 @@ async def profile(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         trades = trades_result.data or []
 
-        total = len(trades)
-
-        closed = [
-            trade for trade in trades
-            if trade.get("trade_status") == "closed"
-        ]
-
-        wins = sum(
-            1 for trade in closed
-            if trade.get("outcome") == "win"
-        )
-
-        losses = sum(
-            1 for trade in closed
-            if trade.get("outcome") == "loss"
-        )
-
-        breakeven = sum(
-            1 for trade in closed
-            if trade.get("outcome") == "breakeven"
-        )
-
-        pnl = sum(
-            float(trade.get("pnl_amount") or 0)
-            for trade in closed
-        )
-
+        stats = calculate_performance(trades)
+        total = stats["total_trades"]
+        closed = [trade for trade in trades if trade.get("trade_status") == "closed"]
+        wins = sum(item["wins"] for item in stats["currencies"].values())
+        losses = sum(item["losses"] for item in stats["currencies"].values())
+        breakeven = sum(item["breakeven"] for item in stats["currencies"].values())
+        closed_with_pnl = sum(item["closed_trades_with_pnl"] for item in stats["currencies"].values())
         win_rate = (
-            wins / len(closed) * 100
-            if closed else 0
+            wins / (wins + losses) * 100
+            if wins + losses else None
+        )
+        pnl_display = (
+            f"{next(iter(stats['currencies'].values()))['net_pnl']:.2f} {stats['single_currency']}"
+            if stats["single_currency"]
+            else "See currency breakdown in /dashboard"
+            if stats["currencies"]
+            else "No recorded P&L"
         )
 
         message = (
@@ -1330,7 +1318,7 @@ async def profile(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"❌ Losses: {losses}\n"
             f"⚖️ Breakeven: {breakeven}\n"
             f"📈 Win Rate: {win_rate:.2f}%\n"
-            f"💰 Total P&L: {pnl:.2f}"
+            f"💰 Total P&L: {pnl_display}"
         )
 
         await clean_command_reply(
