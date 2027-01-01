@@ -97,7 +97,7 @@ async def show_journal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             lines = ["📒 *YOUR RECENT TRADES*"]
             for t in trades:
-                lines.append(f"• {t['symbol']} · {t['side'].upper()} · {t['status'].upper()} · Entry {t['entry_price']}\\n  ID: `{t['id']}`" )
+                lines.append(f"• {t['symbol']} · {t['side'].upper()} · {t['status'].upper()} · Entry {t['entry_price']}\n  ID: `{t['id']}`" )
             message = "\n".join(lines)
         await update.effective_message.reply_text(message, parse_mode="Markdown", reply_markup=InlineKeyboardMarkup([
             [InlineKeyboardButton("➕ Add Trade", callback_data="add_trade")],
@@ -166,7 +166,7 @@ async def note_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     args = context.args or []
     if len(args) < 2:
-        await update.effective_message.reply_text("Usage: /note TRADE_UUID your note text\\nCopy the full trade ID from your journal.")
+        await update.effective_message.reply_text("Usage: /note TRADE_UUID your note text\nCopy the full trade ID from your journal.")
         return
     trade_id, notes = args[0], " ".join(args[1:])
     try:
