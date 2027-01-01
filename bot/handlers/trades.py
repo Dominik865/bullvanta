@@ -154,7 +154,7 @@ async def close_price(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text(f"✅ Trade closed.\n{result['symbol']}\nGross P/L: {_money(result['pnl'])}\nR: {result.get('r_multiple') or 'Not available'}")
     except (InvalidOperation, ValueError):
         await update.effective_message.reply_text("Enter a valid exit price greater than zero.")
-        return 10
+        return 11
     except Exception:
         await update.effective_message.reply_text("I couldn't close that trade.")
     return ConversationHandler.END
