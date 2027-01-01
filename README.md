@@ -41,3 +41,6 @@ Never commit `.env`. Keep the Supabase secret key and Telegram token server-side
 
 ## Calculation limitation
 The Telegram close-trade workflow still uses the simple legacy gross-P/L formula and is not suitable for broker-lot reporting. A separate tested broker-aware calculation primitive is available in `trading/broker_pnl.py`: it requires explicit contract size and accepts round-trip costs. Inputs must come from the broker's symbol specification; no XAUUSD/BTCUSDT contract defaults are assumed. Currency conversion, spread/tick execution modelling and automatic broker-spec retrieval are not implemented. Do not rely on current Telegram P/L as live-account net P/L.
+
+
+Latest maintenance: protected read-only admin commands and calendar navigation are included in the Telegram foundation. CI validates supported Python versions.
