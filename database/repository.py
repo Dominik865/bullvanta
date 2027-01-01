@@ -106,3 +106,33 @@ def delete_trade(user, trade_id: str) -> None:
               .eq("id", trade_id).eq("user_id", profile["id"]).select("id").execute())
     if not result.data:
         raise ValueError("That trade was not found in your journal.")
+
+
+def admin_overview() -> dict:
+    """Return aggregate counts for the protected Telegram admin dashboard."""
+    client = get_supabase_client()
+    profiles = client.table("profiles").select("id", count="exact").limit(1).execute()
+    trades = client.table("trades").select("id,status", count="exact").limit(10000).execute()
+    rows = trades.data or []
+    return {
+        "profiles": profiles.count if profiles.count is not None else 0,
+        "trades": trades.count if trades.count is not None else len(rows),
+        "open_trades": sum(row.get("status") == "open" for row in rows),
+        "closed_trades": sum(row.get("status") == "closed" for row in rows),
+    }
+
+
+def admin_list_users(limit: int = 20) -> list[dict]:
+    safe_limit = max(1, min(int(limit), 100))
+    result = (get_supabase_client().table("profiles")
+              .select("telegram_user_id,username,display_name,created_at")
+              .order("created_at", desc=True).limit(safe_limit).execute())
+    return result.data or []
+
+
+def admin_recent_trades(limit: int = 20) -> list[dict]:
+    safe_limit = max(1, min(int(limit), 100))
+    result = (get_supabase_client().table("trades")
+              .select("id,user_id,symbol,side,status,opened_at")
+              .order("opened_at", desc=True).limit(safe_limit).execute())
+    return result.data or []
