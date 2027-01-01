@@ -3,6 +3,7 @@ import logging
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler
 from bot.config import get_settings
 from bot.handlers.start import start_command, help_command, id_command, menu_callback
+from bot.handlers.admin import admin_command
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -15,6 +16,7 @@ def build_application() -> Application:
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("id", id_command))
+    app.add_handler(CommandHandler("admin", admin_command))
     app.add_handler(CallbackQueryHandler(menu_callback))
     return app
 
