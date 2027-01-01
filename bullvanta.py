@@ -1046,33 +1046,52 @@ async def dashboard(update: Update, context: ContextTypes.DEFAULT_TYPE):
         result = (supabase.table("trades").select("*")
                   .eq("user_id", user_id).execute())
         trades = result.data or []
-        closed = [t for t in trades if t.get("trade_status") == "closed"]
-        wins = sum(1 for t in closed if t.get("outcome") == "win")
-        losses = sum(1 for t in closed if t.get("outcome") == "loss")
-        pnl = sum(float(t.get("pnl_amount") or 0) for t in closed)
-        win_rate = (wins / len(closed) * 100) if closed else 0
-        open_count = sum(1 for t in trades if t.get("trade_status") == "open")
-        text = (
-            "🐂 BULLVANTA  |  TRADING DASHBOARD\n\n"
-            f"TOTAL TRADES     {len(trades)}\n"
-            f"OPEN TRADES      {open_count}\n"
-            f"CLOSED TRADES    {len(closed)}\n\n"
-            f"WINS             {wins}\n"
-            f"LOSSES           {losses}\n"
-            f"WIN RATE         {win_rate:.1f}%\n"
-            f"NET P&L           {pnl:,.2f}\n\n"
-            "Choose an action below."
-        )
+        stats = calculate_performance(trades)
+        lines = [
+            "🐂 BULLVANTA  |  TRADING DASHBOARD",
+            "",
+            f"TOTAL TRADES     {stats['total_trades']}",
+            f"OPEN TRADES      {stats['open_trades']}",
+            f"CLOSED TRADES    {stats['closed_trades']}",
+            f"CLOSED W/O P&L   {stats['closed_without_pnl']}",
+            "",
+            "REALIZED PERFORMANCE",
+        ]
+        if not stats["currencies"]:
+            lines.append("No closed trades with recorded P&L yet.")
+        for currency, item in stats["currencies"].items():
+            lines.extend([
+                "",
+                f"[{currency}]",
+                f"NET P&L          {item['net_pnl']:,.2f}",
+                f"WINS / LOSSES    {item['wins']} / {item['losses']}",
+                f"BREAKEVEN        {item['breakeven']}",
+                f"WIN RATE         {item['win_rate']:.1f}%" if item["win_rate"] is not None else "WIN RATE         —",
+                f"AVG WIN          {item['average_win']:,.2f}" if item["average_win"] is not None else "AVG WIN          —",
+                f"AVG LOSS         {item['average_loss']:,.2f}" if item["average_loss"] is not None else "AVG LOSS         —",
+                f"PROFIT FACTOR    {item['profit_factor']:.2f}" if item["profit_factor"] is not None else "PROFIT FACTOR    —",
+                f"MAX P&L DD       {item['max_realised_pnl_drawdown']:,.2f}",
+                f"R MULTIPLE       {item['average_r']:.2f} avg ({item['r_trade_count']} trades)" if item["average_r"] is not None else "R MULTIPLE       Not enough recorded R data",
+            ])
+        if stats["currencies"]:
+            lines.extend(["", "MONTHLY P&L"])
+            for currency, item in stats["currencies"].items():
+                for month, value in list(item["monthly_pnl"].items())[-6:]:
+                    lines.append(f"{month}  {value:+,.2f} {currency}")
+            lines.extend(["", "YEARLY P&L"])
+            for currency, item in stats["currencies"].items():
+                for year, value in item["yearly_pnl"].items():
+                    lines.append(f"{year}  {value:+,.2f} {currency}")
+        lines.extend(["", "Drawdown is measured from cumulative realized P&L, not account equity.", "Choose an action below."])
         keyboard = InlineKeyboardMarkup([
             [InlineKeyboardButton("➕ Record Trade", callback_data="journal:add")],
             [InlineKeyboardButton("📚 Trade History", callback_data="journal:history"),
              InlineKeyboardButton("📊 Refresh Dashboard", callback_data="journal:dashboard")],
         ])
-        await update.effective_message.reply_text(text, reply_markup=keyboard)
+        await update.effective_message.reply_text("\n".join(lines), reply_markup=keyboard)
     except Exception as error:
         print("DASHBOARD ERROR:", repr(error))
         await update.effective_message.reply_text("❌ Could not load your dashboard.")
-
 
 async def add_trade_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["pending_manual_trade"] = True
