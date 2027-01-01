@@ -335,12 +335,13 @@ async def receive_report_document(update: Update, context: ContextTypes.DEFAULT_
             f"\n\nRows excluded: {len(errors)}"
             + ("\n" + "\n".join(errors[:3]) if errors else "")
         )
+        preview_rows_text = "\n".join(preview_lines)
         preview = (
             "🐂 BULLVANTA REPORT REVIEW\n\n"
             f"File: {safe_name}\n"
             f"Valid trades: {len(trades)}\n"
             f"Total data rows: {parsed.get('total_rows', len(trades))}\n"
-            f"{'\n'.join(preview_lines)}{extra}"
+            f"{preview_rows_text}{extra}"
             f"{warning_text}\n\n"
             "Nothing has been saved yet. Confirm to import these trades."
         )
