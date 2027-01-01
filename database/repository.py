@@ -1,0 +1,67 @@
+"""Telegram-owned profile and trade persistence. All ownership is derived from Telegram's verified sender ID."""
+from datetime import datetime, timezone
+from decimal import Decimal
+from database.client import get_supabase_client
+from trading.calculations import calculate_gross_pnl, calculate_r_multiple
+
+
+def ensure_profile(user) -> dict:
+    if user is None:
+        raise ValueError("A Telegram user is required.")
+    client = get_supabase_client()
+    payload = {
+        "telegram_user_id": user.id,
+        "username": user.username,
+        "display_name": " ".join(x for x in [user.first_name, user.last_name] if x) or "Trader",
+    }
+    result = client.table("profiles").upsert(payload, on_conflict="telegram_user_id").execute()
+    if not result.data:
+        raise RuntimeError("Could not create or load your BullVanta profile.")
+    return result.data[0]
+
+
+def add_trade(user, values: dict) -> dict:
+    profile = ensure_profile(user)
+    payload = dict(values)
+    payload["user_id"] = profile["id"]
+    result = get_supabase_client().table("trades").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Trade could not be saved.")
+    return result.data[0]
+
+
+def list_trades(user, limit: int = 20) -> list[dict]:
+    profile = ensure_profile(user)
+    result = (get_supabase_client().table("trades").select("*")
+              .eq("user_id", profile["id"]).order("opened_at", desc=True).limit(limit).execute())
+    return result.data or []
+
+
+def performance_summary(user) -> dict:
+    trades = list_trades(user, limit=1000)
+    closed = [t for t in trades if t.get("status") == "closed" and t.get("pnl") is not None]
+    wins = [t for t in closed if Decimal(str(t["pnl"])) > 0]
+    losses = [t for t in closed if Decimal(str(t["pnl"])) < 0]
+    total = sum((Decimal(str(t["pnl"])) for t in closed), Decimal("0"))
+    r_values = [Decimal(str(t["r_multiple"])) for t in closed if t.get("r_multiple") is not None]
+    return {"total": total, "closed": len(closed), "open": sum(t.get("status") == "open" for t in trades),
+            "wins": len(wins), "losses": len(losses), "win_rate": (len(wins) / len(closed) * 100) if closed else 0,
+            "total_r": sum(r_values, Decimal("0"))}
+
+
+def close_trade(user, trade_id: str, exit_price: Decimal) -> dict:
+    profile = ensure_profile(user)
+    client = get_supabase_client()
+    found = (client.table("trades").select("*").eq("id", trade_id)
+             .eq("user_id", profile["id"]).eq("status", "open").limit(1).execute())
+    if not found.data:
+        raise ValueError("That open trade was not found in your journal.")
+    trade = found.data[0]
+    pnl = calculate_gross_pnl(trade["side"], Decimal(str(trade["entry_price"])), exit_price, Decimal(str(trade["quantity"])))
+    risk = Decimal(str(trade["risk_amount"])) if trade.get("risk_amount") is not None else None
+    update = {"status": "closed", "exit_price": str(exit_price), "closed_at": datetime.now(timezone.utc).isoformat(),
+              "pnl": str(pnl), "r_multiple": str(calculate_r_multiple(pnl, risk)) if risk and risk > 0 else None}
+    result = client.table("trades").update(update).eq("id", trade_id).eq("user_id", profile["id"]).eq("status", "open").execute()
+    if not result.data:
+        raise RuntimeError("Trade was not closed. Please try again.")
+    return result.data[0]
