@@ -1,14 +1,29 @@
 """BullVanta Telegram bot entry point."""
 import logging
-from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ConversationHandler, MessageHandler, filters
+
+from telegram.ext import (
+    Application,
+    CallbackQueryHandler,
+    CommandHandler,
+    ConversationHandler,
+    MessageHandler,
+    filters,
+)
+
 from bot.config import get_settings
 from bot.handlers.start import start_command, help_command, id_command, menu_callback
 from bot.handlers.admin import admin_command
-from bot.handlers.trades import (SYMBOL, SIDE, ENTRY, QUANTITY, RISK, add_trade_start, symbol_step,
-    side_step, entry_step, quantity_step, risk_step, cancel_trade, show_journal, show_statistics,
-    close_trade_start, close_pick, close_price, note_command)
+from bot.handlers.trades import (
+    SYMBOL, SIDE, ENTRY, QUANTITY, RISK,
+    add_trade_start, symbol_step, side_step, entry_step, quantity_step, risk_step,
+    cancel_trade, show_journal, show_statistics, close_trade_start, close_pick,
+    close_price, note_command,
+)
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
 logger = logging.getLogger(__name__)
 
 
@@ -16,6 +31,7 @@ def build_application() -> Application:
     settings = get_settings()
     settings.validate_runtime()
     app = Application.builder().token(settings.telegram_bot_token).build()
+
     add_trade_flow = ConversationHandler(
         entry_points=[CallbackQueryHandler(add_trade_start, pattern="^add_trade$")],
         states={
@@ -37,12 +53,14 @@ def build_application() -> Application:
         fallbacks=[CommandHandler("cancel", cancel_trade)],
         allow_reentry=True,
     )
+
     app.add_handler(add_trade_flow)
     app.add_handler(close_trade_flow)
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("id", id_command))
-    app.add_handler(CommandHandler("admin", admin_command))\n    app.add_handler(CommandHandler("note", note_command))
+    app.add_handler(CommandHandler("admin", admin_command))
+    app.add_handler(CommandHandler("note", note_command))
     app.add_handler(CallbackQueryHandler(menu_callback))
     return app
 
