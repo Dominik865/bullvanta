@@ -1210,6 +1210,7 @@ async def dashboard(update: Update, context: ContextTypes.DEFAULT_TYPE):
             [InlineKeyboardButton("➕ Record Trade", callback_data="journal:add")],
             [InlineKeyboardButton("📚 Trade History", callback_data="journal:history"),
              InlineKeyboardButton("📊 Refresh Dashboard", callback_data="journal:dashboard")],
+            [InlineKeyboardButton("🗓 Trading Calendar", callback_data="calendar:today")],
         ])
         await update.effective_message.reply_text("\n".join(lines), reply_markup=keyboard)
     except Exception as error:
@@ -2951,6 +2952,7 @@ async def start_bot():
         BotCommand("help", "Get help"),
         BotCommand("profile", "View my profile"),
         BotCommand("dashboard", "Open trading dashboard"),
+        BotCommand("calendar", "View my trading calendar"),
         BotCommand("addtrade", "Record a trade manually"),
         BotCommand("card", "Generate a trade result card"),
         BotCommand("statistics", "View my statistics"),
