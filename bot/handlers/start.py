@@ -1,13 +1,23 @@
 """Public entry points and navigation callbacks."""
-from telegram import Update
+import asyncio
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from bot.keyboards import main_menu
+from bot.handlers.trades import show_journal, show_statistics
+from database.repository import ensure_profile
 
-WELCOME = "🐂 *WELCOME TO BULLVANTA 2.0*\n\nYour trading journal starts here.\n\nUse the menu to explore your workspace. Trade recording and analytics are being built in stages."
-HELP_TEXT = "*BULLVANTA HELP*\n\n/start — Open the main menu\n/help — Show this help\n/id — Show your Telegram numeric ID\n\nNever send your passwords, API secrets or exchange keys to the bot."
+WELCOME = "🐂 *WELCOME TO BULLVANTA 2.0*\n\nYour trading workspace for disciplined trade tracking.\n\nChoose an option below to get started."
+HELP_TEXT = "*BULLVANTA HELP*\n\n/start — Open the main menu\n/help — Show this help\n/id — Show your Telegram numeric ID\n/cancel — Cancel an active entry\n/admin — Open protected admin tools\n\nNever send passwords, API secrets or exchange keys to the bot."
 
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    if user:
+        try:
+            await asyncio.to_thread(ensure_profile, user)
+        except Exception:
+            # The user can still navigate; database-dependent actions will show an error.
+            pass
     if update.effective_message:
         await update.effective_message.reply_text(WELCOME, reply_markup=main_menu(), parse_mode="Markdown")
 
@@ -28,12 +38,22 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     if not query:
         return
     await query.answer()
-    labels = {
-        "dashboard": "📊 Dashboard\n\nYour performance dashboard will appear here after trade records are implemented.",
-        "add_trade": "➕ Add Trade\n\nTrade entry is coming in the next build stage.",
-        "journal": "📒 Journal\n\nYour private trading journal is coming in the next build stage.",
-        "statistics": "📈 Statistics\n\nPerformance analytics will be connected after trade records are implemented.",
-        "profile": "👤 Profile\n\nTrader profiles are coming in a later stage.",
-        "help": HELP_TEXT,
-    }
-    await query.edit_message_text(labels.get(query.data, "Unknown menu item."), reply_markup=main_menu(), parse_mode="Markdown")
+    if query.data == "journal":
+        await show_journal(update, context)
+    elif query.data == "statistics":
+        await show_statistics(update, context)
+    elif query.data == "dashboard":
+        await show_statistics(update, context)
+    elif query.data == "profile":
+        try:
+            profile = await asyncio.to_thread(ensure_profile, update.effective_user)
+            name = profile.get("display_name") or "Trader"
+            username = ("@" + profile["username"]) if profile.get("username") else "Not set"
+            await query.edit_message_text(f"👤 *YOUR PROFILE*\n\nName: {name}\nUsername: {username}\nAccount: Telegram connected\nVisibility: Private by default",
+                parse_mode="Markdown", reply_markup=main_menu())
+        except Exception:
+            await query.edit_message_text("I couldn't load your profile. Please check the database setup.", reply_markup=main_menu())
+    elif query.data == "help":
+        await query.edit_message_text(HELP_TEXT, reply_markup=main_menu(), parse_mode="Markdown")
+    else:
+        await query.edit_message_text("Choose an option below.", reply_markup=main_menu())
