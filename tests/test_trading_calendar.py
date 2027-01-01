@@ -9,6 +9,8 @@ class TradingCalendarTests(unittest.TestCase):
         opened = {"trade_status": "open", "opened_at": "2026-02-03T10:00:00Z"}
         self.assertEqual(str(trade_activity_date(closed)), "2026-02-02")
         self.assertEqual(str(trade_activity_date(opened)), "2026-02-03")
+        closed_without_close_date = {"trade_status": "closed", "opened_at": "2026-02-04T10:00:00Z", "created_at": "2026-02-01T10:00:00Z"}
+        self.assertEqual(str(trade_activity_date(closed_without_close_date)), "2026-02-04")
 
     def test_month_summarises_daily_activity_and_currency_separately(self):
         trades = [
