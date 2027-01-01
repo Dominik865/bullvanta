@@ -14,10 +14,10 @@ Clean rebuild of the Telegram trading journal and community platform. The legacy
 - Realised gross P/L, win rate, R-multiple, profit factor, expectancy, average win/loss and maximum drawdown summary
 - Telegram monthly trading calendar via `/calendar` or `/calendar YYYY-MM`, showing opened/closed counts and realised gross P/L by day
 - Admin command gate based on configured Telegram numeric IDs
-- Automated unit tests and GitHub Actions workflow
+- CSV export with spreadsheet-formula injection protection\n- Automated unit tests and GitHub Actions checks on Python 3.11 and 3.12
 
 ## Planned next
-- Edit/delete trades and richer journal filters
+- Edit trades and richer journal filters
 - Broker-aware contract-size and fee/swap calculations
 - Screenshot OCR with user confirmation
 - Shareable profit cards
