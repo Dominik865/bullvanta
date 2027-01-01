@@ -98,6 +98,6 @@ def delete_trade(user, trade_id: str) -> None:
     """Delete only a trade owned by the verified Telegram sender."""
     profile = ensure_profile(user)
     result = (get_supabase_client().table("trades").delete()
-              .eq("id", trade_id).eq("user_id", profile["id"]).execute())
+              .eq("id", trade_id).eq("user_id", profile["id"]).select("id").execute())
     if not result.data:
         raise ValueError("That trade was not found in your journal.")
