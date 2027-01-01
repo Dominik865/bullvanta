@@ -347,6 +347,6 @@ async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             lines.append(
                 f"{day[-2:]}  +{item['opened']} opened · {item['closed']} closed{pnl}"
             )
-        await update.effective_message.reply_text("\\n".join(lines))
+        await update.effective_message.reply_text("\n".join(lines))
     except Exception:
         await update.effective_message.reply_text("I couldn't load your trading calendar. Please check the database connection.")
