@@ -151,14 +151,14 @@ async def show_statistics(update: Update, context: ContextTypes.DEFAULT_TYPE):
         s = await asyncio.to_thread(performance_summary, update.effective_user)
         factor = f"{s['profit_factor']:.2f}" if s["profit_factor"] is not None else "N/A"
         await update.effective_message.reply_text(
-            "📊 *YOUR PERFORMANCE*\\n\\n"
-            f"Closed trades: {s['closed']}\\nOpen trades: {s['open']}\\n"
-            f"Wins: {s['wins']} · Losses: {s['losses']}\\nWin rate: {s['win_rate']:.1f}%\\n"
-            f"Realised gross P/L: {_money(s['total'])}\\nTotal R: {s['total_r']:.2f}R\\n"
-            f"Profit factor: {factor}\\nExpectancy / trade: {_money(s['expectancy'])}\\n"
-            f"Average win: {_money(s['average_win'])} · Average loss: {_money(s['average_loss'])}\\n"
-            f"Max drawdown: {_money(s['max_drawdown'])}\\n\\n"
-            "_P/L excludes fees, swaps and commissions. Drawdown follows the current trade retrieval order; broker contract units are not yet modelled._",
+            "📊 *YOUR PERFORMANCE*\n\n"
+            f"Closed trades: {s['closed']}\nOpen trades: {s['open']}\n"
+            f"Wins: {s['wins']} · Losses: {s['losses']}\nWin rate: {s['win_rate']:.1f}%\n"
+            f"Realised gross P/L: {_money(s['total'])}\nTotal R: {s['total_r']:.2f}R\n"
+            f"Profit factor: {factor}\nExpectancy / trade: {_money(s['expectancy'])}\n"
+            f"Average win: {_money(s['average_win'])} · Average loss: {_money(s['average_loss'])}\n"
+            f"Max drawdown: {_money(s['max_drawdown'])}\n\n"
+            "_P/L excludes fees, swaps and commissions. Drawdown is calculated chronologically from recorded closed-trade gross P/L; broker contract units are not yet modelled._",
             parse_mode="Markdown",
         )
     except Exception:
