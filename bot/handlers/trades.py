@@ -132,7 +132,7 @@ async def close_trade_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text("Select the open trade to close:", reply_markup=InlineKeyboardMarkup(rows))
     except Exception:
         await update.effective_message.reply_text("I couldn't load your open trades.")
-    return ConversationHandler.END
+    return 10
 
 
 async def close_pick(update: Update, context: ContextTypes.DEFAULT_TYPE):
