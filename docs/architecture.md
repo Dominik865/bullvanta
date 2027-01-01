@@ -31,7 +31,7 @@ Vercel serverless functions are not a replacement for a persistent Python bot pr
 
 1. Manual entry.
 2. MT4/MT5 screenshot recognition with a review/confirmation step.
-3. HTML/CSV statement import (XLSX can follow later).
+3. HTML/CSV statement import with user preview and confirmation (XLSX can follow later).\n\nThe current Telegram importer accepts `.csv`, `.html` and `.htm` files up to 5 MB, previews up to five rows, excludes rows without a recognisable symbol and BUY/SELL direction, and limits each confirmed import to 200 trades. Re-uploading the exact same report is blocked using its content fingerprint. Test coverage currently uses representative synthetic MT-style CSV/HTML samples; real broker-export variants still need compatibility testing.
 
 Never treat OCR output as authoritative without user confirmation. Avoid duplicate trade creation when the same screenshot is submitted again.
 
