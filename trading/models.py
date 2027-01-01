@@ -2,6 +2,7 @@
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 Side = Literal["long", "short"]
@@ -21,7 +22,17 @@ class TradeInput(BaseModel):
     @field_validator("symbol")
     @classmethod
     def normalize_symbol(cls, value: str) -> str:
-        return value.strip().upper()
+        normalized = value.strip().upper()
+        if not normalized:
+            raise ValueError("symbol cannot be blank")
+        return normalized
+
+    @field_validator("entry_price", "exit_price", "quantity", "risk_amount")
+    @classmethod
+    def require_finite_decimal(cls, value: Decimal | None) -> Decimal | None:
+        if value is not None and not value.is_finite():
+            raise ValueError("numeric values must be finite")
+        return value
 
     @model_validator(mode="after")
     def validate_dates(self):
