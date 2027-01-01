@@ -27,7 +27,7 @@ class CsvReportTests(unittest.TestCase):
         self.assertEqual(len(result["errors"]), 2)
 
     def test_parenthesised_negative_pnl(self):
-        result = parse_csv_report("Symbol,Side,Profit\nEURUSD,SELL,(12.50)\n")
+        result = parse_csv_report("Symbol,Side,Profit,Status\nEURUSD,SELL,(12.50),CLOSED\n")
         self.assertEqual(result["trades"][0]["pnl_amount"], -12.5)
         self.assertEqual(result["trades"][0]["outcome"], "loss")
 
@@ -36,8 +36,8 @@ class HtmlReportTests(unittest.TestCase):
     def test_imports_trade_table(self):
         html = """
         <html><body><table>
-        <tr><th>Symbol</th><th>Type</th><th>Open Price</th><th>Close Price</th><th>Profit</th></tr>
-        <tr><td>XAUUSD</td><td>BUY</td><td>4300.00</td><td>4310.00</td><td>25.5</td></tr>
+        <tr><th>Symbol</th><th>Type</th><th>Open Price</th><th>Close Price</th><th>Profit</th><th>Status</th></tr>
+        <tr><td>XAUUSD</td><td>BUY</td><td>4300.00</td><td>4310.00</td><td>25.5</td><td>CLOSED</td></tr>
         </table></body></html>
         """
         result = parse_html_report(html)
