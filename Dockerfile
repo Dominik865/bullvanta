@@ -17,6 +17,4 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
-RUN mkdir -p /content/bullvanta_uploads /content/bullvanta_cards
-
 CMD ["python", "render_main.py"]
