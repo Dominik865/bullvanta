@@ -205,9 +205,9 @@ def main_menu_keyboard():
 
 def main_menu_text():
     return (
-        "🐂 BULLVANTA\\n"
-        "YOUR TRADING JOURNAL\\n\\n"
-        "Track your trades. Review your performance. Build consistency.\\n\\n"
+        "🐂 BULLVANTA\n"
+        "YOUR TRADING JOURNAL\n\n"
+        "Track your trades. Review your performance. Build consistency.\n\n"
         "Choose an action below."
     )
 
@@ -265,23 +265,23 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(
-        "🐂 BULLVANTA HELP\\n\\n"
-        "QUICK START\\n"
-        "• Add Trade — enter a trade manually.\\n"
-        "• Screenshot — upload a trading screenshot for review.\\n"
-        "• Import Report — upload an MT4/MT5 CSV or HTML report.\\n"
-        "• Dashboard — review your recorded performance.\\n"
-        "• Journal — browse recent trades.\\n"
-        "• Calendar — review trading activity by date.\\n\\n"
-        "COMMANDS\\n"
-        "/start — Open the main menu\\n"
-        "/dashboard — View performance\\n"
-        "/addtrade — Record a trade manually\\n"
-        "/upload — Upload a screenshot\\n"
-        "/import — Import a broker report\\n"
-        "/history — View recent trades\\n"
-        "/calendar — Open trading calendar\\n"
-        "/profile — View your profile\\n"
+        "🐂 BULLVANTA HELP\n\n"
+        "QUICK START\n"
+        "• Add Trade — enter a trade manually.\n"
+        "• Screenshot — upload a trading screenshot for review.\n"
+        "• Import Report — upload an MT4/MT5 CSV or HTML report.\n"
+        "• Dashboard — review your recorded performance.\n"
+        "• Journal — browse recent trades.\n"
+        "• Calendar — review trading activity by date.\n\n"
+        "COMMANDS\n"
+        "/start — Open the main menu\n"
+        "/dashboard — View performance\n"
+        "/addtrade — Record a trade manually\n"
+        "/upload — Upload a screenshot\n"
+        "/import — Import a broker report\n"
+        "/history — View recent trades\n"
+        "/calendar — Open trading calendar\n"
+        "/profile — View your profile\n"
         "/help — Show help",
         reply_markup=main_menu_keyboard()
     )
@@ -1638,7 +1638,7 @@ async def history(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not trades:
 
             await update.effective_message.reply_text(
-                "🐂 YOUR JOURNAL IS EMPTY.\\n\\nUse Add Trade or Screenshot to record your first trade.",
+                "🐂 YOUR JOURNAL IS EMPTY.\n\nUse Add Trade or Screenshot to record your first trade.",
                 reply_markup=main_menu_keyboard()
             )
 
@@ -2880,7 +2880,7 @@ async def menu_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 *edit_rows,
                 [InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade")],
             ]
-            preview += "\\n\\n⚠️ Choose whether this trade is OPEN or CLOSED before confirming."
+            preview += "\n\n⚠️ Choose whether this trade is OPEN or CLOSED before confirming."
         else:
             keyboard = [
                 *edit_rows,
