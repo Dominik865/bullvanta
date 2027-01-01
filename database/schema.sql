@@ -114,3 +114,23 @@ for delete to authenticated using (
   exists (select 1 from public.profiles p where p.id = user_id and p.auth_user_id = (select auth.uid()))
   and exists (select 1 from public.trades t where t.id = trade_id and t.user_id = trade_attachments.user_id)
 );
+
+
+-- Maintain updated_at consistently on profile and trade edits.
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+create trigger profiles_set_updated_at
+before update on public.profiles
+for each row execute function public.set_updated_at();
+
+create trigger trades_set_updated_at
+before update on public.trades
+for each row execute function public.set_updated_at();
