@@ -128,9 +128,12 @@ def _row_to_trade(row: dict[str, Any], row_number: int) -> tuple[dict[str, Any] 
     if trade.get("direction") not in {"buy", "sell"}:
         return None, f"Row {row_number}: direction must be BUY/SELL or LONG/SHORT."
     if "trade_status" not in trade:
-        # A close timestamp is useful evidence, but status remains explicit from
-        # a report's close-time column rather than inferred from a P/L value.
-        trade["trade_status"] = "closed" if trade.get("closed_at") else "open"
+        # A populated close timestamp or close-price column is evidence of a
+        # completed history row. P/L alone is never used to infer closed status.
+        trade["trade_status"] = (
+            "closed" if trade.get("closed_at") or trade.get("exit_price") is not None
+            else "open"
+        )
     if trade["trade_status"] == "closed" and trade.get("pnl_amount") is not None:
         pnl = trade["pnl_amount"]
         trade["outcome"] = "win" if pnl > 0 else "loss" if pnl < 0 else "breakeven"
