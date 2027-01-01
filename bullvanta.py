@@ -1069,7 +1069,10 @@ async def _calendar_screen(message, telegram_user, year: int, month: int, select
             status = str(trade.get("trade_status") or "—").upper()
             pnl = trade.get("pnl_amount")
             currency = str(trade.get("currency") or "").upper()
-            pnl_text = f"{float(pnl):+,.2f} {currency}".strip() if pnl is not None else "P&L not recorded"
+            try:
+                pnl_text = f"{float(pnl):+,.2f} {currency}".strip() if pnl is not None else "P&L not recorded"
+            except (TypeError, ValueError):
+                pnl_text = "P&L not recorded"
             lines.append(f"• {symbol} · {direction} · {status}\n  {pnl_text}")
         if len(selected) > 15:
             lines.append(f"\nShowing 15 of {len(selected)} trades.")
