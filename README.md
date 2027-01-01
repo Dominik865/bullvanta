@@ -39,4 +39,4 @@ See [docs/architecture.md](docs/architecture.md) and [docs/stage-1-audit.md](doc
 
 Never commit `.env`, Telegram bot tokens, Supabase secret keys, or service-role keys. Never expose server-side Supabase keys in the Mini App/browser.
 
-The production container entry point is `render_main.py`; it expects to run from the Docker image's `/app` working directory.
+The Python container launcher currently lives in `render_main.py` and expects the Docker image's `/app` working directory. This is retained legacy naming, not a requirement to use Render. Hosting is deferred; no deployment has been performed.
