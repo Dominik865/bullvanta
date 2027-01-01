@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 # ==========================================================
 
 from supabase import create_client
+from report_import import parse_trade_report
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip()
 SUPABASE_KEY = (
@@ -245,6 +246,196 @@ async def upload_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Send your trading screenshot here.\n\n"
         "I'll read the trade details and ask you to confirm them."
     )
+
+
+async def import_trade_report_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.effective_message.reply_text(
+        "📂 BULLVANTA REPORT IMPORT\n\n"
+        "Upload an MT4/MT5 CSV, HTML or HTM trade-history report.\n"
+        "I'll preview recognised trades and excluded rows before anything is saved.\n\n"
+        "Only confirm after checking the preview."
+    )
+
+
+async def receive_report_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.effective_message
+    document = message.document if message else None
+    if not document:
+        return
+
+    file_name = document.file_name or "trade-report"
+    extension = file_name.lower().rsplit(".", 1)[-1] if "." in file_name else ""
+    if extension not in {"csv", "html", "htm"}:
+        await message.reply_text("⚠️ Unsupported file. Please upload a CSV, HTML or HTM report.")
+        return
+    if document.file_size and document.file_size > 5 * 1024 * 1024:
+        await message.reply_text("⚠️ This report is larger than 5 MB. Please export a smaller report.")
+        return
+
+    temp_path = None
+    try:
+        user_id = register_user(update.effective_user)
+        telegram_file = await document.get_file()
+        safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(file_name))[:100]
+        temp_path = os.path.join(
+            UPLOAD_FOLDER,
+            f"report_{update.effective_user.id}_{update.effective_message.message_id}_{safe_name}"
+        )
+        await telegram_file.download_to_drive(temp_path)
+
+        with open(temp_path, "rb") as source:
+            raw_bytes = source.read()
+        report_hash = "report:" + hashlib.sha256(raw_bytes).hexdigest()
+
+        if find_existing_trade(user_id, report_hash):
+            await message.reply_text(
+                "⚠️ THIS REPORT HAS ALREADY BEEN IMPORTED.\n\n"
+                "BullVanta found this exact report in your trade history, so it was not imported again."
+            )
+            return
+
+        try:
+            content = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            content = raw_bytes.decode("cp1252", errors="replace")
+
+        parsed = parse_trade_report(content, safe_name)
+        trades = parsed.get("trades", [])
+        errors = parsed.get("errors", [])
+        if not trades:
+            details = "\n".join(errors[:5]) or "No valid trade rows were found."
+            await message.reply_text(
+                "❌ NO IMPORTABLE TRADES FOUND\n\n" + details
+            )
+            return
+        if len(trades) > 200:
+            await message.reply_text(
+                f"⚠️ This report contains {len(trades)} valid trades. "
+                "For safety, import reports in batches of 200 rows or fewer."
+            )
+            return
+
+        context.user_data["pending_report_import"] = {
+            "user_id": user_id,
+            "telegram_user_id": update.effective_user.id,
+            "telegram_chat_id": update.effective_chat.id,
+            "report_hash": report_hash,
+            "trades": trades,
+        }
+        preview_lines = []
+        for index, trade in enumerate(trades[:5], start=1):
+            preview_lines.append(
+                f"{index}. {trade['symbol']} {trade['direction'].upper()} · "
+                f"{trade.get('trade_status', 'open').upper()} · "
+                f"Entry {trade.get('entry_price', '—')} · "
+                f"P/L {trade.get('pnl_amount', '—')}"
+            )
+        extra = f"\n…and {len(trades) - 5} more trade(s)." if len(trades) > 5 else ""
+        warning_text = (
+            f"\n\nRows excluded: {len(errors)}"
+            + ("\n" + "\n".join(errors[:3]) if errors else "")
+        )
+        preview = (
+            "🐂 BULLVANTA REPORT REVIEW\n\n"
+            f"File: {safe_name}\n"
+            f"Valid trades: {len(trades)}\n"
+            f"Total data rows: {parsed.get('total_rows', len(trades))}\n"
+            f"{'\n'.join(preview_lines)}{extra}"
+            f"{warning_text}\n\n"
+            "Nothing has been saved yet. Confirm to import these trades."
+        )
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ IMPORT TRADES", callback_data="import_report_confirm"),
+            InlineKeyboardButton("❌ CANCEL", callback_data="import_report_cancel"),
+        ]])
+        review = await message.reply_text(preview, reply_markup=keyboard)
+        context.user_data["pending_report_import"]["confirmation_message_id"] = review.message_id
+
+    except Exception as error:
+        print("REPORT IMPORT ERROR:", repr(error))
+        await message.reply_text(
+            "❌ BullVanta could not read this report. Your trade history has not been changed."
+        )
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError as cleanup_error:
+                print("REPORT CLEANUP ERROR:", repr(cleanup_error))
+
+
+async def report_import_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    pending = context.user_data.get("pending_report_import")
+    if not pending:
+        await query.answer("This report review has expired.", show_alert=True)
+        return
+    if pending.get("telegram_user_id") != query.from_user.id:
+        await query.answer("This report review does not belong to you.", show_alert=True)
+        return
+    if not query.message or pending.get("telegram_chat_id") != query.message.chat_id:
+        await query.answer("Please confirm the report in the chat where you uploaded it.", show_alert=True)
+        return
+    if pending.get("confirmation_message_id") != query.message.message_id:
+        await query.answer("This report confirmation has expired.", show_alert=True)
+        return
+
+    await query.answer()
+    if query.data == "import_report_cancel":
+        context.user_data.pop("pending_report_import", None)
+        await query.edit_message_text("❌ REPORT IMPORT CANCELLED. No trades were saved.")
+        return
+    if query.data != "import_report_confirm":
+        await query.answer("Unknown import action.", show_alert=True)
+        return
+
+    try:
+        if find_existing_trade(pending["user_id"], pending["report_hash"]):
+            context.user_data.pop("pending_report_import", None)
+            await query.edit_message_text(
+                "⚠️ THIS REPORT HAS ALREADY BEEN IMPORTED. No duplicate trades were added."
+            )
+            return
+
+        now = datetime.now(timezone.utc).isoformat()
+        rows = []
+        for item in pending["trades"]:
+            row = {
+                "user_id": pending["user_id"],
+                "symbol": item["symbol"],
+                "direction": item["direction"],
+                "trade_status": item.get("trade_status", "open"),
+                "currency": item.get("currency") or "USD",
+                "screenshot_hash": pending["report_hash"],
+                "telegram_chat_id": pending["telegram_chat_id"],
+                "updated_at": now,
+            }
+            for field in (
+                "timeframe", "entry_price", "exit_price", "stop_loss",
+                "take_profit", "position_size", "pnl_amount", "pnl_percent",
+                "opened_at", "closed_at", "outcome"
+            ):
+                if item.get(field) is not None:
+                    row[field] = item[field]
+            rows.append(row)
+
+        saved = supabase.table("trades").insert(rows).execute()
+        saved_count = len(saved.data or [])
+        if saved_count != len(rows):
+            raise RuntimeError(
+                f"Expected {len(rows)} inserted rows but received {saved_count}."
+            )
+        context.user_data.pop("pending_report_import", None)
+        await query.edit_message_text(
+            "✅ REPORT IMPORT COMPLETE\n\n"
+            f"Trades imported: {saved_count}\n"
+            "Your BullVanta trade journal has been updated."
+        )
+    except Exception as error:
+        print("REPORT SAVE ERROR:", repr(error))
+        await query.edit_message_text(
+            "❌ IMPORT FAILED. No success was reported. Please check your journal before retrying."
+        )
 
 
 # ==========================================================
@@ -2637,6 +2828,7 @@ async def start_bot():
         BotCommand("setbio", "Edit my trader bio"),
         BotCommand("history", "View my trade history"),
         BotCommand("upload", "Upload a trade screenshot"),
+        BotCommand("import", "Import a CSV/HTML trade report"),
         BotCommand("delete_my_trade", "Delete my own trade"),
     ]
 
@@ -2661,6 +2853,7 @@ async def start_bot():
     application.add_handler(CommandHandler("setbio", set_bio))
     application.add_handler(CommandHandler("history", history))
     application.add_handler(CommandHandler("upload", upload_command))
+    application.add_handler(CommandHandler("import", import_trade_report_command))
     application.add_handler(CommandHandler("delete_my_trade", delete_my_trade))
 
     # ADMIN COMMAND HANDLERS
@@ -2674,8 +2867,15 @@ async def start_bot():
         MessageHandler(filters.TEXT & ~filters.COMMAND, menu_text_handler)
     )
 
-    # PHOTO AND CALLBACK HANDLERS
+    # PHOTO, DOCUMENT AND CALLBACK HANDLERS
     application.add_handler(MessageHandler(filters.PHOTO, receive_photo))
+    application.add_handler(MessageHandler(filters.Document.ALL, receive_report_document))
+    application.add_handler(
+        CallbackQueryHandler(
+            report_import_callback,
+            pattern=r"^import_report_(confirm|cancel)$"
+        )
+    )
     application.add_handler(
         CallbackQueryHandler(user_delete_callback, pattern=r"^user_del")
     )
