@@ -8,7 +8,7 @@ from telegram.ext import (
 
 from bot.config import get_settings
 from bot.handlers.start import start_command, help_command, id_command, menu_callback
-from bot.handlers.admin import admin_command
+from bot.handlers.admin import admin_command, admin_users_command, admin_trades_command
 from bot.handlers.trades import (
     SYMBOL, SIDE, ENTRY, QUANTITY, RISK,
     add_trade_start, symbol_step, side_step, entry_step, quantity_step, risk_step,
@@ -60,7 +60,7 @@ def build_application() -> Application:
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("id", id_command))
-    app.add_handler(CommandHandler("admin", admin_command))
+    app.add_handler(CommandHandler("admin", admin_command))\n    app.add_handler(CommandHandler("admin_users", admin_users_command))\n    app.add_handler(CommandHandler("admin_trades", admin_trades_command))
     app.add_handler(CommandHandler("note", note_command))
     app.add_handler(CommandHandler("export", export_trades_command))
     app.add_handler(CommandHandler("calendar", calendar_command))
