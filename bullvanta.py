@@ -65,6 +65,7 @@ from telegram import (
     InlineKeyboardMarkup,
     BotCommand,
     BotCommandScopeChat,
+    BotCommandScopeDefault,
     ForceReply
 )
 
@@ -178,38 +179,84 @@ print("🐂 BULLVANTA PART 1 LOADED")
 
 
 # ==========================================================
-# START COMMAND
+# MAIN TELEGRAM MENU
 # ==========================================================
 
+def main_menu_keyboard():
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("📊 Dashboard", callback_data="menu:dashboard"),
+            InlineKeyboardButton("📚 Journal", callback_data="menu:history"),
+        ],
+        [
+            InlineKeyboardButton("➕ Add Trade", callback_data="menu:addtrade"),
+            InlineKeyboardButton("📸 Screenshot", callback_data="menu:upload"),
+        ],
+        [
+            InlineKeyboardButton("🗓 Calendar", callback_data="menu:calendar"),
+            InlineKeyboardButton("👤 Profile", callback_data="menu:profile"),
+        ],
+        [
+            InlineKeyboardButton("📂 Import Report", callback_data="menu:import"),
+            InlineKeyboardButton("❔ Help", callback_data="menu:help"),
+        ],
+    ])
+
+
+def main_menu_text():
+    return (
+        "🐂 BULLVANTA\\n"
+        "YOUR TRADING JOURNAL\\n\\n"
+        "Track your trades. Review your performance. Build consistency.\\n\\n"
+        "Choose an action below."
+    )
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-
     try:
-
         register_user(update.effective_user)
-
-        await update.message.reply_text(
-            "🐂 WELCOME TO BULLVANTA!\n\n"
-            "Your trading journey starts here.\n\n"
-            "Upload a trading screenshot to record a trade.\n\n"
-            "COMMANDS:\n"
-            "/profile - View your trading profile\n"            "/dashboard - Open trading dashboard\n"
-            "/addtrade - Record a trade manually\n"
-            "/card latest - Generate latest trade card\n"
-            "/statistics - View your statistics\n"
-            "/setname - Edit your display name\n"
-            "/setbio - Edit your trader bio\n"
-            "/history - View your recent trades\n"
-            "/upload - Upload a trade screenshot\n"
-            "/help - Help and instructions"
+        await update.effective_message.reply_text(
+            main_menu_text(),
+            reply_markup=main_menu_keyboard()
         )
-
     except Exception as error:
-
-        print("START ERROR:", str(error))
-
-        await update.message.reply_text(
+        print("START ERROR:", repr(error))
+        await update.effective_message.reply_text(
             "❌ Could not open BullVanta. Please try again."
         )
+
+
+async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    action = (query.data or "").split(":", 1)[-1]
+
+    if action == "home":
+        await query.edit_message_text(
+            main_menu_text(),
+            reply_markup=main_menu_keyboard()
+        )
+    elif action == "dashboard":
+        await dashboard(update, context)
+    elif action == "history":
+        await history(update, context)
+    elif action == "profile":
+        await profile(update, context)
+    elif action == "addtrade":
+        await add_trade_command(update, context)
+    elif action == "upload":
+        await upload_command(update, context)
+    elif action == "import":
+        await import_trade_report_command(update, context)
+    elif action == "calendar":
+        now = datetime.now(timezone.utc)
+        await _calendar_screen(
+            query.message, query.from_user, now.year, now.month, edit=False
+        )
+    elif action == "help":
+        await help_command(update, context)
+    else:
+        await query.message.reply_text("That menu action is not available.")
 
 
 # ==========================================================
@@ -217,23 +264,26 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ==========================================================
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-
-    await update.message.reply_text(
-        "🐂 BULLVANTA HELP\n\n"
-        "HOW TO RECORD A TRADE:\n\n"
-        "1. Upload a trading screenshot.\n"
-        "2. BullVanta reads the screenshot.\n"
-        "3. Check the detected trade information.\n"
-        "4. Confirm or cancel the trade.\n\n"
-        "AVAILABLE COMMANDS:\n"
-        "/start - Open BullVanta\n"
-        "/profile - View your profile\n"
-        "/statistics - View your statistics\n"
-        "/setname Your Name - Edit your display name\n"
-        "/setbio Your bio - Edit your trader bio\n"
-        "/history - View your trade history\n"
-        "/upload - Upload a trade screenshot\n"
-        "/help - Get help"
+    await update.effective_message.reply_text(
+        "🐂 BULLVANTA HELP\\n\\n"
+        "QUICK START\\n"
+        "• Add Trade — enter a trade manually.\\n"
+        "• Screenshot — upload a trading screenshot for review.\\n"
+        "• Import Report — upload an MT4/MT5 CSV or HTML report.\\n"
+        "• Dashboard — review your recorded performance.\\n"
+        "• Journal — browse recent trades.\\n"
+        "• Calendar — review trading activity by date.\\n\\n"
+        "COMMANDS\\n"
+        "/start — Open the main menu\\n"
+        "/dashboard — View performance\\n"
+        "/addtrade — Record a trade manually\\n"
+        "/upload — Upload a screenshot\\n"
+        "/import — Import a broker report\\n"
+        "/history — View recent trades\\n"
+        "/calendar — Open trading calendar\\n"
+        "/profile — View your profile\\n"
+        "/help — Show help",
+        reply_markup=main_menu_keyboard()
     )
 
 
@@ -243,7 +293,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def upload_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
-    await update.message.reply_text(
+    await update.effective_message.reply_text(
         "📸 BULLVANTA SCREENSHOT UPLOAD\n\n"
         "Send your trading screenshot here.\n\n"
         "I'll read the trade details and ask you to confirm them."
@@ -1210,10 +1260,15 @@ async def dashboard(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     lines.append(f"{year}  {value:+,.2f} {currency}")
         lines.extend(["", "Drawdown is measured from cumulative realized P&L, not account equity.", "Choose an action below."])
         keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("➕ Record Trade", callback_data="journal:add")],
-            [InlineKeyboardButton("📚 Trade History", callback_data="journal:history"),
-             InlineKeyboardButton("📊 Refresh Dashboard", callback_data="journal:dashboard")],
-            [InlineKeyboardButton("🗓 Trading Calendar", callback_data="calendar:today")],
+            [
+                InlineKeyboardButton("➕ Add Trade", callback_data="journal:add"),
+                InlineKeyboardButton("📚 Journal", callback_data="journal:history"),
+            ],
+            [
+                InlineKeyboardButton("🗓 Calendar", callback_data="calendar:today"),
+                InlineKeyboardButton("🔄 Refresh", callback_data="journal:dashboard"),
+            ],
+            [InlineKeyboardButton("🏠 Main Menu", callback_data="menu:home")],
         ])
         await update.effective_message.reply_text("\n".join(lines), reply_markup=keyboard)
     except Exception as error:
@@ -1582,8 +1637,9 @@ async def history(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         if not trades:
 
-            await update.message.reply_text(
-                "🐂 YOU HAVEN'T RECORDED ANY TRADES YET."
+            await update.effective_message.reply_text(
+                "🐂 YOUR JOURNAL IS EMPTY.\\n\\nUse Add Trade or Screenshot to record your first trade.",
+                reply_markup=main_menu_keyboard()
             )
 
             return
@@ -1601,13 +1657,18 @@ async def history(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "--------------------------\n"
             )
 
-        await update.message.reply_text(message)
+        await update.effective_message.reply_text(
+            message,
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🏠 Main Menu", callback_data="menu:home")
+            ]])
+        )
 
     except Exception as error:
 
         print("HISTORY ERROR:", str(error))
 
-        await update.message.reply_text(
+        await update.effective_message.reply_text(
             "❌ Could not load your trade history."
         )
 
@@ -2949,22 +3010,20 @@ async def start_bot():
     )
     BULLVANTA_APP = application
 
-    # PUBLIC TELEGRAM MENU
+    # PUBLIC TELEGRAM MENU — CORE JOURNAL ACTIONS
     public_commands = [
-        BotCommand("start", "Open BullVanta"),
-        BotCommand("help", "Get help"),
-        BotCommand("profile", "View my profile"),
-        BotCommand("dashboard", "Open trading dashboard"),
-        BotCommand("calendar", "View my trading calendar"),
+        BotCommand("start", "Open the main menu"),
+        BotCommand("dashboard", "View trading performance"),
         BotCommand("addtrade", "Record a trade manually"),
-        BotCommand("card", "Generate a trade result card"),
-        BotCommand("statistics", "View my statistics"),
-        BotCommand("setname", "Edit my display name"),
-        BotCommand("setbio", "Edit my trader bio"),
-        BotCommand("history", "View my trade history"),
-        BotCommand("upload", "Upload a trade screenshot"),
-        BotCommand("import", "Import a CSV/HTML trade report"),
-        BotCommand("delete_my_trade", "Delete my own trade"),
+        BotCommand("upload", "Upload a trading screenshot"),
+        BotCommand("import", "Import a broker report"),
+        BotCommand("history", "View recent trades"),
+        BotCommand("calendar", "View trading activity"),
+        BotCommand("profile", "View your trader profile"),
+        BotCommand("help", "Help and instructions"),
+        BotCommand("setname", "Edit your display name"),
+        BotCommand("setbio", "Edit your trader bio"),
+        BotCommand("delete_my_trade", "Delete one of your trades"),
     ]
 
     # ADMIN TELEGRAM MENU
@@ -2980,6 +3039,7 @@ async def start_bot():
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("profile", profile))
     application.add_handler(CommandHandler("dashboard", dashboard))
+    application.add_handler(CommandHandler("calendar", calendar_command))
     application.add_handler(CommandHandler("addtrade", add_trade_command))
     application.add_handler(CommandHandler("card", generate_trade_card))
     application.add_handler(CallbackQueryHandler(journal_callback, pattern=r"^journal:"))
@@ -2996,6 +3056,11 @@ async def start_bot():
     application.add_handler(CommandHandler("admin_history", admin_history))
     application.add_handler(CommandHandler("delete_trade", delete_trade))
     application.add_handler(CommandHandler("delete_all_history", delete_all_history))
+
+    # INLINE MAIN-MENU NAVIGATION
+    application.add_handler(
+        CallbackQueryHandler(menu_callback, pattern=r"^menu:(home|dashboard|history|profile|addtrade|upload|import|calendar|help)$")
+    )
 
     # REPLY KEYBOARD TEXT HANDLERS
     application.add_handler(
