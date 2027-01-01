@@ -129,10 +129,10 @@ async def show_journal(update: Update, context: ContextTypes.DEFAULT_TYPE):
             lines = ["📒 YOUR RECENT TRADES"]
             for t in trades:
                 lines.append(
-                    f"• {t['symbol']} · {t['side'].upper()} · {t['status'].upper()} · Entry {t['entry_price']}\\n"
+                    f"• {t['symbol']} · {t['side'].upper()} · {t['status'].upper()} · Entry {t['entry_price']}\n"
                     f"  ID: {t['id']}"
                 )
-            message = "\\n".join(lines)
+            message = "\n".join(lines)
         await update.effective_message.reply_text(
             message,
             reply_markup=InlineKeyboardMarkup([
