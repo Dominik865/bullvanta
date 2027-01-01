@@ -141,7 +141,7 @@ async def close_pick(update: Update, context: ContextTypes.DEFAULT_TYPE):
     trade_id = query.data.split(":", 1)[1]
     context.user_data["closing_trade_id"] = trade_id
     await query.edit_message_text("Enter the exit price for this trade.")
-    return 10
+    return 11
 
 
 async def close_price(update: Update, context: ContextTypes.DEFAULT_TYPE):
