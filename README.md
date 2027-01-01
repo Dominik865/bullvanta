@@ -12,7 +12,7 @@ BullVanta is a personal trading journal and portfolio-management platform with a
 
 ## Planned product
 
-- Dashboard, multi-account portfolio and trading calendar.
+- Dashboard, multi-account portfolio and interactive trading calendar (`/calendar`) with month navigation and daily trade details.
 - Manual trade entry and trade history.
 - MT4/MT5 screenshot OCR with user confirmation.
 - HTML/CSV statement imports.
