@@ -8,7 +8,9 @@ def summarize_closed_trades(trades: list[dict]) -> dict:
         trade for trade in trades
         if trade.get("status") == "closed" and trade.get("pnl") is not None
     ]
-    # Drawdown must follow trade-close chronology, not the journal display order.\n    closed.sort(key=lambda t: str(t.get("closed_at") or t.get("opened_at") or ""))\n    pnls = [Decimal(str(t["pnl"])) for t in closed]
+    # Drawdown must follow trade-close chronology, not the journal display order.
+    closed.sort(key=lambda t: str(t.get("closed_at") or t.get("opened_at") or ""))
+    pnls = [Decimal(str(t["pnl"])) for t in closed]
     wins = [p for p in pnls if p > 0]
     losses = [p for p in pnls if p < 0]
     total = sum(pnls, Decimal("0"))
