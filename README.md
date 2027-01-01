@@ -8,6 +8,7 @@ Clean rebuild of the Telegram trading journal and community platform. The legacy
 - Private trade creation workflow: symbol, side, entry, quantity and risk amount
 - Private journal list (latest 15 trades)
 - Close an open trade by selecting it and entering an exit price
+- Owner-scoped trade notes through `/note TRADE_UUID your note text`
 - Basic realised gross P/L, win rate and R-multiple summary
 - Admin command gate based on configured Telegram numeric IDs
 - Automated unit tests and GitHub Actions workflow
