@@ -94,23 +94,23 @@ for delete to authenticated using (
 create policy attachments_owner_select on public.trade_attachments
 for select to authenticated using (
   exists (select 1 from public.profiles p where p.id = user_id and p.auth_user_id = (select auth.uid()))
-  and exists (select 1 from public.trades t where t.id = trade_id and t.user_id = user_id)
+  and exists (select 1 from public.trades t where t.id = trade_id and t.user_id = trade_attachments.user_id)
 );
 create policy attachments_owner_insert on public.trade_attachments
 for insert to authenticated with check (
   exists (select 1 from public.profiles p where p.id = user_id and p.auth_user_id = (select auth.uid()))
-  and exists (select 1 from public.trades t where t.id = trade_id and t.user_id = user_id)
+  and exists (select 1 from public.trades t where t.id = trade_id and t.user_id = trade_attachments.user_id)
 );
 create policy attachments_owner_update on public.trade_attachments
 for update to authenticated using (
   exists (select 1 from public.profiles p where p.id = user_id and p.auth_user_id = (select auth.uid()))
-  and exists (select 1 from public.trades t where t.id = trade_id and t.user_id = user_id)
+  and exists (select 1 from public.trades t where t.id = trade_id and t.user_id = trade_attachments.user_id)
 ) with check (
   exists (select 1 from public.profiles p where p.id = user_id and p.auth_user_id = (select auth.uid()))
-  and exists (select 1 from public.trades t where t.id = trade_id and t.user_id = user_id)
+  and exists (select 1 from public.trades t where t.id = trade_id and t.user_id = trade_attachments.user_id)
 );
 create policy attachments_owner_delete on public.trade_attachments
 for delete to authenticated using (
   exists (select 1 from public.profiles p where p.id = user_id and p.auth_user_id = (select auth.uid()))
-  and exists (select 1 from public.trades t where t.id = trade_id and t.user_id = user_id)
+  and exists (select 1 from public.trades t where t.id = trade_id and t.user_id = trade_attachments.user_id)
 );
