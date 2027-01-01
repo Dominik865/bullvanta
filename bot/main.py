@@ -14,7 +14,7 @@ from bot.handlers.trades import (
     add_trade_start, symbol_step, side_step, entry_step, quantity_step, risk_step,
     cancel_trade, show_journal, show_statistics, close_trade_start, close_pick,
     close_price, note_command, delete_trade_start, delete_pick, delete_confirm,
-    delete_cancel, export_trades_command,
+    delete_cancel, export_trades_command, calendar_command,
 )
 
 logging.basicConfig(
@@ -63,6 +63,7 @@ def build_application() -> Application:
     app.add_handler(CommandHandler("admin", admin_command))
     app.add_handler(CommandHandler("note", note_command))
     app.add_handler(CommandHandler("export", export_trades_command))
+    app.add_handler(CommandHandler("calendar", calendar_command))
     app.add_handler(CallbackQueryHandler(menu_callback))
     return app
 
