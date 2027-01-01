@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, ConversationHandler
+from pydantic import ValidationError
+from trading.models import TradeInput
 from database.repository import add_trade, list_trades, performance_summary, close_trade, update_trade_notes
 
 SYMBOL, SIDE, ENTRY, QUANTITY, RISK = range(5)
@@ -70,14 +72,20 @@ async def risk_step(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except (InvalidOperation, ValueError):
         await update.effective_message.reply_text("Enter a valid risk amount, or 0 if unknown.")
         return RISK
-    draft = context.user_data.pop("trade_draft", {})
+    draft = dict(context.user_data.get("trade_draft", {}))
     draft.update({"risk_amount": str(risk) if risk > 0 else None,
-                  "opened_at": datetime.now(timezone.utc).isoformat(), "notes": "", "status": "open"})
+                  "opened_at": datetime.now(timezone.utc), "notes": ""})
     try:
-        saved = await __import__("asyncio").to_thread(add_trade, update.effective_user, draft)
+        validated = TradeInput.model_validate(draft)
+        payload = validated.model_dump(mode="json", exclude={"exit_price", "closed_at"})
+        payload["status"] = "open"
+        saved = await __import__("asyncio").to_thread(add_trade, update.effective_user, payload)
+        context.user_data.pop("trade_draft", None)
         await update.effective_message.reply_text(
             f"✅ Trade saved to your private journal.\n\n{saved['symbol']} · {saved['side'].upper()}\nEntry: {saved['entry_price']}\nQuantity: {saved['quantity']}\nStatus: OPEN",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("📒 View Journal", callback_data="journal")]]))
+    except ValidationError as exc:
+        await update.effective_message.reply_text("Trade details failed validation: " + exc.errors()[0]["msg"] + ". Please cancel and start again.")
     except Exception:
         await update.effective_message.reply_text("I couldn't save the trade. Check the database setup and try again.")
     return ConversationHandler.END
