@@ -65,3 +65,17 @@ def close_trade(user, trade_id: str, exit_price: Decimal) -> dict:
     if not result.data:
         raise RuntimeError("Trade was not closed. Please try again.")
     return result.data[0]
+
+
+def update_trade_notes(user, trade_id: str, notes: str) -> dict:
+    """Update notes only on a trade owned by the verified Telegram user."""
+    clean_notes = notes.strip()
+    if len(clean_notes) > 5000:
+        raise ValueError("Trade notes cannot exceed 5,000 characters.")
+    profile = ensure_profile(user)
+    client = get_supabase_client()
+    result = (client.table("trades").update({"notes": clean_notes})
+              .eq("id", trade_id).eq("user_id", profile["id"]).execute())
+    if not result.data:
+        raise ValueError("That trade was not found in your journal.")
+    return result.data[0]
