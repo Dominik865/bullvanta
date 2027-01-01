@@ -11,7 +11,8 @@ Clean rebuild of the Telegram trading journal and community platform. The legacy
 - Close an open trade by selecting it and entering an exit price
 - Delete a selected trade only after an explicit confirmation; deletion is scoped to the owner
 - Owner-scoped trade notes through `/note TRADE_UUID your note text`
-- Basic realised gross P/L, win rate and R-multiple summary
+- Realised gross P/L, win rate, R-multiple, profit factor, expectancy, average win/loss and maximum drawdown summary
+- Telegram monthly trading calendar via `/calendar` or `/calendar YYYY-MM`
 - Monthly trading-calendar aggregation for opened/closed trades and daily realised gross P/L (tested helper; not yet surfaced in Telegram UI)
 - Admin command gate based on configured Telegram numeric IDs
 - Automated unit tests and GitHub Actions workflow
