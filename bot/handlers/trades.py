@@ -314,3 +314,39 @@ async def export_trades_command(update: Update, context: ContextTypes.DEFAULT_TY
         )
     except Exception:
         await update.effective_message.reply_text("I couldn't export your journal. Please try again.")
+
+
+async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Show a compact monthly view of the user's trading activity."""
+    if not update.effective_message:
+        return
+    now = datetime.now(timezone.utc)
+    try:
+        if context.args:
+            if len(context.args) != 1:
+                raise ValueError
+            year_text, month_text = context.args[0].split("-", 1)
+            year, month = int(year_text), int(month_text)
+            if len(year_text) != 4 or len(month_text) != 2 or not 1 <= month <= 12:
+                raise ValueError
+        else:
+            year, month = now.year, now.month
+    except ValueError:
+        await update.effective_message.reply_text("Usage: /calendar or /calendar YYYY-MM (example: /calendar 2027-01)")
+        return
+    try:
+        from trading.calendar import build_month_calendar
+        trades = await asyncio.to_thread(list_trades, update.effective_user, 1000)
+        days = build_month_calendar(trades, year, month)
+        if not days:
+            await update.effective_message.reply_text(f"📅 No recorded trade activity for {year}-{month:02d}.")
+            return
+        lines = [f"📅 TRADING CALENDAR · {year}-{month:02d}", ""]
+        for day, item in days.items():
+            pnl = f" · P/L {_money(item['pnl'])}" if item["closed"] else ""
+            lines.append(
+                f"{day[-2:]}  +{item['opened']} opened · {item['closed']} closed{pnl}"
+            )
+        await update.effective_message.reply_text("\\n".join(lines))
+    except Exception:
+        await update.effective_message.reply_text("I couldn't load your trading calendar. Please check the database connection.")
