@@ -149,17 +149,20 @@ async def show_journal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def show_statistics(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         s = await asyncio.to_thread(performance_summary, update.effective_user)
+        factor = f"{s['profit_factor']:.2f}" if s["profit_factor"] is not None else "N/A"
         await update.effective_message.reply_text(
-            "📊 *YOUR PERFORMANCE*\n\n"
-            f"Closed trades: {s['closed']}\nOpen trades: {s['open']}\n"
-            f"Wins: {s['wins']} · Losses: {s['losses']}\nWin rate: {s['win_rate']:.1f}%\n"
-            f"Realised gross P/L: {_money(s['total'])}\nTotal R: {s['total_r']:.2f}R\n\n"
-            "_P/L excludes fees, swaps and commissions. Quantity must match the instrument's contract units._",
+            "📊 *YOUR PERFORMANCE*\\n\\n"
+            f"Closed trades: {s['closed']}\\nOpen trades: {s['open']}\\n"
+            f"Wins: {s['wins']} · Losses: {s['losses']}\\nWin rate: {s['win_rate']:.1f}%\\n"
+            f"Realised gross P/L: {_money(s['total'])}\\nTotal R: {s['total_r']:.2f}R\\n"
+            f"Profit factor: {factor}\\nExpectancy / trade: {_money(s['expectancy'])}\\n"
+            f"Average win: {_money(s['average_win'])} · Average loss: {_money(s['average_loss'])}\\n"
+            f"Max drawdown: {_money(s['max_drawdown'])}\\n\\n"
+            "_P/L excludes fees, swaps and commissions. Drawdown follows the current trade retrieval order; broker contract units are not yet modelled._",
             parse_mode="Markdown",
         )
     except Exception:
         await update.effective_message.reply_text("I couldn't calculate your statistics. Please check the database connection.")
-
 
 async def close_trade_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.callback_query:
