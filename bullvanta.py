@@ -153,91 +153,15 @@ def clean_number(value):
 
 
 # ==========================================================
-# TRADE DETECTION
+# TRADE DETECTION (CONSERVATIVE LABEL-BASED PARSER)
 # ==========================================================
 
+from trade_parser import parse_trade_text
+
+
 def detect_trade(text):
-
-    result = {
-        "symbol": None,
-        "direction": None,
-        "entry_price": None,
-        "exit_price": None,
-        "pnl_amount": None,
-        "trade_status": "open",
-        "outcome": None
-    }
-
-    if not text:
-        return result
-
-    upper_text = text.upper()
-
-    # DETECT TRADING SYMBOL
-    symbol_match = re.search(
-        r"\b(XAUUSD|XAGUSD|BTCUSDZ|BTCUSD|ETHUSD|EURUSD|GBPUSD|"
-        r"USDJPY|US30|NAS100|USTEC|SOLUSD)\b",
-        upper_text
-    )
-
-    if symbol_match:
-        result["symbol"] = symbol_match.group(1)
-
-    # DETECT BUY OR SELL
-    if re.search(r"\bSELL\b", upper_text):
-
-        result["direction"] = "sell"
-
-    elif re.search(r"\bBUY\b", upper_text):
-
-        result["direction"] = "buy"
-
-    # EXTRACT NUMBERS AFTER THE FIRST LINE
-    lines = text.splitlines()
-
-    price_text = "\n".join(lines[1:])
-
-    numbers = re.findall(
-        NUMBER_PATTERN,
-        price_text
-    )
-
-    numbers = [
-        clean_number(number)
-        for number in numbers
-    ]
-
-    numbers = [
-        number for number in numbers
-        if number is not None
-    ]
-
-    # DETECT ENTRY, EXIT AND P&L
-    if len(numbers) >= 3:
-
-        entry = numbers[0]
-        exit_price = numbers[1]
-        pnl = numbers[2]
-
-        result["entry_price"] = entry
-        result["exit_price"] = exit_price
-        result["pnl_amount"] = pnl
-
-        result["trade_status"] = "closed"
-
-        if pnl > 0:
-
-            result["outcome"] = "win"
-
-        elif pnl < 0:
-
-            result["outcome"] = "loss"
-
-        else:
-
-            result["outcome"] = "breakeven"
-
-    return result
+    """Compatibility wrapper for the standalone, tested OCR parser."""
+    return parse_trade_text(text)
 
 
 print("🐂 BULLVANTA PART 1 LOADED")
@@ -469,19 +393,24 @@ async def receive_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "Please check the details before confirming."
         )
 
-        # CONFIRMATION BUTTONS
-        keyboard = [
-            [
-                InlineKeyboardButton(
-                    "✅ CONFIRM",
-                    callback_data="confirm_trade"
-                ),
-                InlineKeyboardButton(
-                    "❌ CANCEL",
-                    callback_data="cancel_trade"
-                )
+        # STATUS MUST BE CHOSEN BY THE USER WHEN OCR CANNOT PROVE IT.
+        if trade.get("needs_status_confirmation"):
+            keyboard = [
+                [
+                    InlineKeyboardButton("🟢 OPEN", callback_data="status_open"),
+                    InlineKeyboardButton("🔒 CLOSED", callback_data="status_closed"),
+                ],
+                [InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade")],
             ]
-        ]
+            message += (
+                "\n\n⚠️ I couldn't reliably determine whether this trade is open "
+                "or closed. Choose its status to continue."
+            )
+        else:
+            keyboard = [[
+                InlineKeyboardButton("✅ CONFIRM", callback_data="confirm_trade"),
+                InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade"),
+            ]]
 
         # SEND TRADE PREVIEW
         preview_message = await update.message.reply_text(
@@ -638,6 +567,39 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             show_alert=True
         )
 
+        return
+
+    # USER-SELECTED STATUS FOR AMBIGUOUS SCREENSHOTS
+    if query.data in ("status_open", "status_closed"):
+        selected_status = "open" if query.data == "status_open" else "closed"
+        pending["trade_status"] = selected_status
+        pending["needs_status_confirmation"] = False
+        pnl = pending.get("pnl_amount")
+        pending["outcome"] = (
+            "win" if pnl is not None and pnl > 0
+            else "loss" if pnl is not None and pnl < 0
+            else "breakeven" if pnl is not None
+            else None
+        ) if selected_status == "closed" else None
+
+        preview = (
+            "🐂 BULLVANTA TRADE DETECTED!\\n\\n"
+            f"📊 Symbol: {pending.get('symbol') or 'Not detected'}\\n"
+            f"📈 Direction: {(pending.get('direction') or 'Not detected').upper()}\\n"
+            f"📍 Entry Price: {pending.get('entry_price') if pending.get('entry_price') is not None else 'Not detected'}\\n"
+            f"🎯 Exit Price: {pending.get('exit_price') if pending.get('exit_price') is not None else 'Not detected'}\\n"
+            f"💰 Profit/Loss: {pending.get('pnl_amount') if pending.get('pnl_amount') is not None else 'Not detected'}\\n"
+            f"📌 Status: {selected_status.upper()}\\n\\n"
+            "Please check the details before confirming."
+        )
+        keyboard = [[
+            InlineKeyboardButton("✅ CONFIRM", callback_data="confirm_trade"),
+            InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade"),
+        ]]
+        await query.edit_message_text(
+            preview,
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
         return
 
     # CANCEL TRADE
@@ -2599,7 +2561,7 @@ async def start_bot():
     application.add_handler(
         CallbackQueryHandler(
             button_handler,
-            pattern=r"^(confirm_trade|cancel_trade)$"
+            pattern=r"^(confirm_trade|cancel_trade|status_open|status_closed)$"
         )
     )
 
