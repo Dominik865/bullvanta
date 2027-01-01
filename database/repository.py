@@ -1,6 +1,7 @@
-"""Telegram-owned profile and trade persistence. All ownership is derived from Telegram's verified sender ID."""
+"""Telegram-owned profile and trade persistence."""
 from datetime import datetime, timezone
 from decimal import Decimal
+
 from database.client import get_supabase_client
 from trading.calculations import calculate_gross_pnl, calculate_r_multiple
 
@@ -44,12 +45,18 @@ def performance_summary(user) -> dict:
     losses = [t for t in closed if Decimal(str(t["pnl"])) < 0]
     total = sum((Decimal(str(t["pnl"])) for t in closed), Decimal("0"))
     r_values = [Decimal(str(t["r_multiple"])) for t in closed if t.get("r_multiple") is not None]
-    return {"total": total, "closed": len(closed), "open": sum(t.get("status") == "open" for t in trades),
-            "wins": len(wins), "losses": len(losses), "win_rate": (len(wins) / len(closed) * 100) if closed else 0,
-            "total_r": sum(r_values, Decimal("0"))}
+    return {
+        "total": total, "closed": len(closed),
+        "open": sum(t.get("status") == "open" for t in trades),
+        "wins": len(wins), "losses": len(losses),
+        "win_rate": (len(wins) / len(closed) * 100) if closed else 0,
+        "total_r": sum(r_values, Decimal("0")),
+    }
 
 
 def close_trade(user, trade_id: str, exit_price: Decimal) -> dict:
+    if not exit_price.is_finite() or exit_price <= 0:
+        raise ValueError("Exit price must be a finite number greater than zero.")
     profile = ensure_profile(user)
     client = get_supabase_client()
     found = (client.table("trades").select("*").eq("id", trade_id)
@@ -57,25 +64,40 @@ def close_trade(user, trade_id: str, exit_price: Decimal) -> dict:
     if not found.data:
         raise ValueError("That open trade was not found in your journal.")
     trade = found.data[0]
-    pnl = calculate_gross_pnl(trade["side"], Decimal(str(trade["entry_price"])), exit_price, Decimal(str(trade["quantity"])))
+    pnl = calculate_gross_pnl(
+        trade["side"], Decimal(str(trade["entry_price"])),
+        exit_price, Decimal(str(trade["quantity"]))
+    )
     risk = Decimal(str(trade["risk_amount"])) if trade.get("risk_amount") is not None else None
-    update = {"status": "closed", "exit_price": str(exit_price), "closed_at": datetime.now(timezone.utc).isoformat(),
-              "pnl": str(pnl), "r_multiple": str(calculate_r_multiple(pnl, risk)) if risk and risk > 0 else None}
-    result = client.table("trades").update(update).eq("id", trade_id).eq("user_id", profile["id"]).eq("status", "open").execute()
+    update = {
+        "status": "closed", "exit_price": str(exit_price),
+        "closed_at": datetime.now(timezone.utc).isoformat(),
+        "pnl": str(pnl),
+        "r_multiple": str(calculate_r_multiple(pnl, risk)) if risk and risk > 0 else None,
+    }
+    result = (client.table("trades").update(update).eq("id", trade_id)
+              .eq("user_id", profile["id"]).eq("status", "open").execute())
     if not result.data:
         raise RuntimeError("Trade was not closed. Please try again.")
     return result.data[0]
 
 
 def update_trade_notes(user, trade_id: str, notes: str) -> dict:
-    """Update notes only on a trade owned by the verified Telegram user."""
     clean_notes = notes.strip()
     if len(clean_notes) > 5000:
         raise ValueError("Trade notes cannot exceed 5,000 characters.")
     profile = ensure_profile(user)
-    client = get_supabase_client()
-    result = (client.table("trades").update({"notes": clean_notes})
+    result = (get_supabase_client().table("trades").update({"notes": clean_notes})
               .eq("id", trade_id).eq("user_id", profile["id"]).execute())
     if not result.data:
         raise ValueError("That trade was not found in your journal.")
     return result.data[0]
+
+
+def delete_trade(user, trade_id: str) -> None:
+    """Delete only a trade owned by the verified Telegram sender."""
+    profile = ensure_profile(user)
+    result = (get_supabase_client().table("trades").delete()
+              .eq("id", trade_id).eq("user_id", profile["id"]).execute())
+    if not result.data:
+        raise ValueError("That trade was not found in your journal.")
