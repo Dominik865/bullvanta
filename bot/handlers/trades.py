@@ -309,7 +309,15 @@ async def export_trades_command(update: Update, context: ContextTypes.DEFAULT_TY
         text_buffer = StringIO()
         writer = csv.DictWriter(text_buffer, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(trades)
+        # Prevent spreadsheet formula execution from user-controlled text fields.
+        formula_fields = {"symbol", "side", "status", "notes"}
+        for trade in trades:
+            safe_trade = dict(trade)
+            for field in formula_fields:
+                value = safe_trade.get(field)
+                if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@", "\\t", "\\r")):
+                    safe_trade[field] = "'" + value
+            writer.writerow(safe_trade)
         file_buffer = BytesIO(text_buffer.getvalue().encode("utf-8-sig"))
         await update.effective_message.reply_document(
             document=InputFile(file_buffer, filename="bullvanta_trades.csv"),
