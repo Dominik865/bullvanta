@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from supabase import create_client
 from report_import import parse_trade_report
 from performance import calculate_performance
+from trading_calendar import summarize_month, trade_activity_date
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip()
 SUPABASE_KEY = (
@@ -1039,6 +1040,127 @@ async def journal_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.message.reply_text("⚠️ Unknown journal action.")
 
 
+
+
+def _month_shift(year: int, month: int, offset: int) -> tuple[int, int]:
+    index = year * 12 + month - 1 + offset
+    return index // 12, index % 12 + 1
+
+
+async def _calendar_screen(message, telegram_user, year: int, month: int, selected_day=None, edit=False):
+    user_id = register_user(telegram_user)
+    result = (supabase.table("trades").select("*")
+              .eq("user_id", user_id).execute())
+    trades = result.data or []
+    month_data = summarize_month(trades, year, month)
+    month_name = datetime(year, month, 1).strftime("%B %Y")
+
+    if selected_day is not None:
+        selected = [
+            trade for trade in trades
+            if trade_activity_date(trade) == selected_day
+        ]
+        lines = [f"🐂 BULLVANTA CALENDAR · {selected_day:%d %B %Y}", ""]
+        if not selected:
+            lines.append("No trades recorded for this day.")
+        for trade in selected[:15]:
+            symbol = str(trade.get("symbol") or "—").upper()
+            direction = str(trade.get("direction") or "—").upper()
+            status = str(trade.get("trade_status") or "—").upper()
+            pnl = trade.get("pnl_amount")
+            currency = str(trade.get("currency") or "").upper()
+            pnl_text = f"{float(pnl):+,.2f} {currency}".strip() if pnl is not None else "P&L not recorded"
+            lines.append(f"• {symbol} · {direction} · {status}\n  {pnl_text}")
+        if len(selected) > 15:
+            lines.append(f"\nShowing 15 of {len(selected)} trades.")
+        keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton("⬅️ Back to month", callback_data=f"calendar:month:{year:04d}-{month:02d}")]
+        ])
+        text = "\n".join(lines)
+        if edit:
+            await message.edit_text(text, reply_markup=keyboard)
+        else:
+            await message.reply_text(text, reply_markup=keyboard)
+        return
+
+    lines = [
+        f"🐂 BULLVANTA TRADING CALENDAR",
+        f"{month_name}",
+        f"Closed: {month_data['monthly_closed']}  ·  Open: {month_data['monthly_open']}",
+    ]
+    if month_data["monthly_pnl"]:
+        lines.append("MONTH P&L")
+        for currency, amount in sorted(month_data["monthly_pnl"].items()):
+            lines.append(f"{currency}: {amount:+,.2f}")
+    else:
+        lines.append("No realised P&L recorded this month.")
+    lines.extend(["", "Tap a date to view its trades.", ""])
+    lines.append("Mo  Tu  We  Th  Fr  Sa  Su")
+
+    keyboard_rows = []
+    import calendar as pycalendar
+    for week in pycalendar.monthcalendar(year, month):
+        row = []
+        for day in week:
+            if day == 0:
+                row.append(InlineKeyboardButton("·", callback_data="calendar:none"))
+            else:
+                count = month_data["daily_counts"].get(day, 0)
+                label = f"{day:02d}" if count == 0 else f"{day:02d}·{count}"
+                row.append(InlineKeyboardButton(
+                    label, callback_data=f"calendar:day:{year:04d}-{month:02d}-{day:02d}"
+                ))
+        keyboard_rows.append(row)
+    previous_year, previous_month = _month_shift(year, month, -1)
+    next_year, next_month = _month_shift(year, month, 1)
+    keyboard_rows.extend([
+        [
+            InlineKeyboardButton("‹ Previous", callback_data=f"calendar:month:{previous_year:04d}-{previous_month:02d}"),
+            InlineKeyboardButton("Today", callback_data="calendar:today"),
+            InlineKeyboardButton("Next ›", callback_data=f"calendar:month:{next_year:04d}-{next_month:02d}"),
+        ],
+        [InlineKeyboardButton("📊 Dashboard", callback_data="journal:dashboard")],
+    ])
+    keyboard = InlineKeyboardMarkup(keyboard_rows)
+    text = "\n".join(lines)
+    if edit:
+        await message.edit_text(text, reply_markup=keyboard)
+    else:
+        await message.reply_text(text, reply_markup=keyboard)
+
+
+async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    now = datetime.now(timezone.utc)
+    try:
+        await _calendar_screen(update.effective_message, update.effective_user, now.year, now.month)
+    except Exception as error:
+        print("TRADING CALENDAR ERROR:", repr(error))
+        await update.effective_message.reply_text("❌ Could not load your trading calendar.")
+
+
+async def calendar_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    data = (query.data or "").split(":")
+    if len(data) == 2 and data[1] == "none":
+        return
+    try:
+        if len(data) == 2 and data[1] == "today":
+            now = datetime.now(timezone.utc)
+            year, month = now.year, now.month
+            selected_day = None
+        elif len(data) == 3 and data[1] == "month":
+            year, month = (int(part) for part in data[2].split("-", 1))
+            selected_day = None
+        elif len(data) == 3 and data[1] == "day":
+            selected_day = datetime.strptime(data[2], "%Y-%m-%d").date()
+            year, month = selected_day.year, selected_day.month
+        else:
+            return
+        await _calendar_screen(query.message, query.from_user, year, month, selected_day, edit=True)
+    except Exception as error:
+        print("TRADING CALENDAR CALLBACK ERROR:", repr(error))
+        await query.message.reply_text("❌ Could not load that calendar view.")
 
 
 async def dashboard(update: Update, context: ContextTypes.DEFAULT_TYPE):
