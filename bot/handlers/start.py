@@ -1,17 +1,20 @@
 """Public entry points and navigation callbacks."""
 import asyncio
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+
+from telegram import Update
 from telegram.ext import ContextTypes
+
 from bot.keyboards import main_menu
 from bot.handlers.trades import show_journal, show_statistics, calendar_command
 from database.repository import ensure_profile
 
-WELCOME = "🐂 *WELCOME TO BULLVANTA 2.0*
+WELCOME = (
+    "🐂 WELCOME TO BULLVANTA 2.0\\n\\n"
+    "Your trading workspace for disciplined trade tracking.\\n\\n"
+    "Choose an option below to get started."
+)
 
-Your trading workspace for disciplined trade tracking.
-
-Choose an option below to get started."
-HELP_TEXT = """*BULLVANTA HELP*
+HELP_TEXT = """BULLVANTA HELP
 
 /start — Open the main menu
 /help — Show this help
@@ -34,21 +37,23 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         try:
             await asyncio.to_thread(ensure_profile, user)
         except Exception:
-            # The user can still navigate; database-dependent actions will show an error.
+            # Navigation remains available while database setup is incomplete.
             pass
     if update.effective_message:
-        await update.effective_message.reply_text(WELCOME, reply_markup=main_menu(), parse_mode="Markdown")
+        await update.effective_message.reply_text(WELCOME, reply_markup=main_menu())
 
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if update.effective_message:
-        await update.effective_message.reply_text(HELP_TEXT, parse_mode="Markdown")
+        await update.effective_message.reply_text(HELP_TEXT)
 
 
 async def id_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
     if update.effective_message and user:
-        await update.effective_message.reply_text(f"Your Telegram numeric ID: `{user.id}`", parse_mode="Markdown")
+        await update.effective_message.reply_text(
+            f"Your Telegram numeric ID: {user.id}"
+        )
 
 
 async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -56,11 +61,10 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     if not query:
         return
     await query.answer()
+
     if query.data == "journal":
         await show_journal(update, context)
-    elif query.data == "statistics":
-        await show_statistics(update, context)
-    elif query.data == "dashboard":
+    elif query.data in {"statistics", "dashboard"}:
         await show_statistics(update, context)
     elif query.data == "calendar":
         await calendar_command(update, context)
@@ -68,17 +72,20 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         try:
             profile = await asyncio.to_thread(ensure_profile, update.effective_user)
             name = profile.get("display_name") or "Trader"
-            username = ("@" + profile["username"]) if profile.get("username") else "Not set"
-            await query.edit_message_text(f"👤 *YOUR PROFILE*
-
-Name: {name}
-Username: {username}
-Account: Telegram connected
-Visibility: Private by default",
-                parse_mode="Markdown", reply_markup=main_menu())
+            username = "@" + profile["username"] if profile.get("username") else "Not set"
+            await query.edit_message_text(
+                f"YOUR PROFILE\\n\\nName: {name}\\nUsername: {username}"
+                "\\nAccount: Telegram connected\\nVisibility: Private by default",
+                reply_markup=main_menu(),
+            )
         except Exception:
-            await query.edit_message_text("I couldn't load your profile. Please check the database setup.", reply_markup=main_menu())
+            await query.edit_message_text(
+                "I couldn't load your profile. Please check the database setup.",
+                reply_markup=main_menu(),
+            )
     elif query.data == "help":
-        await query.edit_message_text(HELP_TEXT, reply_markup=main_menu(), parse_mode="Markdown")
+        await query.edit_message_text(HELP_TEXT, reply_markup=main_menu())
     else:
-        await query.edit_message_text("Choose an option below.", reply_markup=main_menu())
+        await query.edit_message_text(
+            "Choose an option below.", reply_markup=main_menu()
+        )
