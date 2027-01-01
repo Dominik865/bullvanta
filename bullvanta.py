@@ -18,23 +18,35 @@ import hashlib
 from datetime import datetime, timezone
 
 # ==========================================================
-# INSTALL REQUIRED PACKAGES
+# RUNTIME CONFIGURATION
+# Dependencies are installed by the host/container, never at runtime.
+# Secrets are supplied as environment variables and are never committed.
 # ==========================================================
 
-subprocess.run([
-    sys.executable, "-m", "pip", "install", "-q",
-    "python-telegram-bot",
-    "pytesseract",
-    "opencv-python-headless",
-    "pillow",
-    "supabase"
-], check=True)
+from supabase import create_client
 
-# INSTALL TESSERACT OCR
-subprocess.run(
-    ["apt-get", "install", "-y", "-qq", "tesseract-ocr"],
-    check=True
-)
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip()
+SUPABASE_KEY = (
+    os.environ.get("SUPABASE_SECRET_KEY")
+    or os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+    or ""
+).strip()
+BOT_TOKEN = os.environ.get("BULLVANTA_TOKEN", "").strip()
+
+if not SUPABASE_URL or not SUPABASE_KEY:
+    raise RuntimeError("Missing SUPABASE_URL or server-side Supabase secret key.")
+
+if not BOT_TOKEN:
+    raise RuntimeError("Missing BULLVANTA_TOKEN.")
+
+try:
+    ADMIN_IDS = {
+        int(value.strip())
+        for value in os.environ.get("BULLVANTA_ADMIN_IDS", "").split(",")
+        if value.strip()
+    }
+except ValueError as error:
+    raise RuntimeError("BULLVANTA_ADMIN_IDS must be comma-separated Telegram numeric IDs.") from error
 
 # ==========================================================
 # IMPORT LIBRARIES
@@ -45,7 +57,6 @@ import pytesseract
 import numpy as np
 
 from PIL import Image
-from google.colab import userdata
 from supabase import create_client
 
 from telegram import (
@@ -70,20 +81,6 @@ from telegram.ext import (
 # SUPABASE CONNECTION
 # ==========================================================
 
-SUPABASE_URL = userdata.get("SUPABASE_URL")
-SUPABASE_KEY = userdata.get("SUPABASE_SECRET_KEY")
-BOT_TOKEN = userdata.get("BULLVANTA_TOKEN")
-
-if not SUPABASE_URL or not SUPABASE_KEY:
-    raise ValueError(
-        "Missing Supabase credentials in Colab Secrets."
-    )
-
-if not BOT_TOKEN:
-    raise ValueError(
-        "Missing BULLVANTA_TOKEN in Colab Secrets."
-    )
-
 supabase = create_client(
     SUPABASE_URL,
     SUPABASE_KEY
@@ -93,14 +90,14 @@ supabase = create_client(
 # BULLVANTA CONFIGURATION
 # ==========================================================
 
-UPLOAD_FOLDER = "/content/bullvanta_uploads"
+UPLOAD_FOLDER = os.environ.get("BULLVANTA_UPLOAD_DIR", "/tmp/bullvanta_uploads")
 
 os.makedirs(
     UPLOAD_FOLDER,
     exist_ok=True
 )
 
-ADMIN_IDS = {7352540049}
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 print("🐂 BULLVANTA SUPABASE CONNECTION INITIALIZED")
 
@@ -721,8 +718,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from datetime import timedelta
 
-CARD_BUCKET = "bullvanta-cards"
-CARD_OUTPUT_FOLDER = "/content/bullvanta_cards"
+CARD_BUCKET = os.environ.get("BULLVANTA_CARD_BUCKET", "bullvanta-cards")
+CARD_OUTPUT_FOLDER = os.environ.get("BULLVANTA_CARD_OUTPUT_DIR", "/tmp/bullvanta_cards")
 os.makedirs(CARD_OUTPUT_FOLDER, exist_ok=True)
 
 
@@ -2637,10 +2634,11 @@ async def start_bot():
             public_commands,
             scope=BotCommandScopeDefault()
         )
-        await application.bot.set_my_commands(
-            admin_commands,
-            scope=BotCommandScopeChat(chat_id=7352540049)
-        )
+        for admin_id in ADMIN_IDS:
+            await application.bot.set_my_commands(
+                admin_commands,
+                scope=BotCommandScopeChat(chat_id=admin_id)
+            )
 
         await application.start()
         await application.updater.start_polling()
