@@ -23,6 +23,7 @@ Vercel serverless functions are not a replacement for a persistent Python bot pr
 - The existing bot uses a server-side Supabase secret. Keep it only in server environment variables.
 - Never put a Supabase secret/service-role key in the Mini App or any NEXT_PUBLIC_ variable.
 - Existing application tables have RLS enabled but currently have no RLS policies. This intentionally denies direct client access. Do not add broad public policies.
+- Supabase no longer automatically exposes newly created public-schema tables through the Data API. Any future table intended for Data API use needs an explicit, reviewed GRANT as well as correctly scoped RLS policies.
 - Before the Mini App reads or writes user data, implement and test a Telegram WebApp identity verification flow on the server, map verified Telegram users to application users, and add narrowly scoped policies or keep all access behind authenticated server endpoints.
 - The existing bullvanta-cards Storage bucket is private. Keep it private; serve files through authenticated, short-lived signed URLs or server-mediated delivery.
 
