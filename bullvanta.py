@@ -1,6 +1,6 @@
 # BullVanta runtime module
 # Generated from the current working Cell 10 in bullvanta_bot.ipynb.
-# Keep credentials in Google Colab Secrets; never add tokens or keys here.
+# Supply credentials through environment variables; never commit them.
 
 
 # ==========================================================
@@ -9,8 +9,6 @@
 # AND TRADE DETECTION
 # ==========================================================
 
-import sys
-import subprocess
 import os
 import re
 import asyncio
@@ -57,7 +55,6 @@ import pytesseract
 import numpy as np
 
 from PIL import Image
-from supabase import create_client
 
 from telegram import (
     Update,
@@ -91,11 +88,6 @@ supabase = create_client(
 # ==========================================================
 
 UPLOAD_FOLDER = os.environ.get("BULLVANTA_UPLOAD_DIR", "/tmp/bullvanta_uploads")
-
-os.makedirs(
-    UPLOAD_FOLDER,
-    exist_ok=True
-)
 
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
@@ -2526,10 +2518,6 @@ async def menu_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await profile(update, context)
         return
 
-    if "trade calls" in text:
-        await trade_calls(update, context)
-        return
-
     if text == "help" or text.endswith(" help"):
         await help_command(update, context)
         return
@@ -2564,7 +2552,6 @@ async def start_bot():
         BotCommand("history", "View my trade history"),
         BotCommand("upload", "Upload a trade screenshot"),
         BotCommand("delete_my_trade", "Delete my own trade"),
-        BotCommand("calls", "Open Community Trade Calls"),
     ]
 
     # ADMIN TELEGRAM MENU
@@ -2583,14 +2570,6 @@ async def start_bot():
     application.add_handler(CommandHandler("addtrade", add_trade_command))
     application.add_handler(CommandHandler("card", generate_trade_card))
     application.add_handler(CallbackQueryHandler(journal_callback, pattern=r"^journal:"))
-    application.add_handler(CommandHandler("calls", calls_menu))
-    application.add_handler(CommandHandler("postcall", post_trade_call))
-    application.add_handler(CommandHandler("tradecalls", trade_calls))
-    application.add_handler(CommandHandler("callhistory", call_history))
-    application.add_handler(CommandHandler("closecall", close_call))
-    application.add_handler(CommandHandler("targethit", target_hit))
-    application.add_handler(CommandHandler("stoplosshit", stop_loss_hit))
-    application.add_handler(CommandHandler("updatecall", update_call))
     application.add_handler(CommandHandler("statistics", profile))
     application.add_handler(CommandHandler("setname", set_display_name))
     application.add_handler(CommandHandler("setbio", set_bio))
@@ -2616,9 +2595,6 @@ async def start_bot():
     )
     application.add_handler(
         CallbackQueryHandler(admin_delete_callback, pattern=r"^admin_delete_")
-    )
-    application.add_handler(
-        CallbackQueryHandler(trade_call_callback, pattern=r"^call_")
     )
     application.add_handler(
         CallbackQueryHandler(
