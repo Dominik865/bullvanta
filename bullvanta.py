@@ -1,5 +1,5 @@
 # BullVanta runtime module
-# Generated from the current working Cell 10 in bullvanta_bot.ipynb.
+# Deployment runtime source. The Colab notebook remains a development artifact.
 # Supply credentials through environment variables; never commit them.
 
 
