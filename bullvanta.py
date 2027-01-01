@@ -2442,12 +2442,15 @@ async def menu_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 return
             value = {"long": "buy", "short": "sell"}.get(value, value)
         elif edit_field in {"entry_price", "exit_price", "pnl_amount"}:
-            if raw_value == "0" and edit_field in {"exit_price", "pnl_amount"}:
+            if raw_value.lower() in {"clear", "none", "n/a"} and edit_field in {"exit_price", "pnl_amount"}:
                 value = None
             else:
                 value = clean_number(raw_value)
                 if value is None or (edit_field != "pnl_amount" and value <= 0):
-                    await update.message.reply_text("Please enter a valid number greater than zero.")
+                    await update.message.reply_text(
+                        "Please enter a valid number. Entry and exit prices must be greater than zero. "
+                        "For optional exit/P&L values, send CLEAR to remove them."
+                    )
                     return
         else:
             context.user_data.pop("pending_trade_edit_field", None)
