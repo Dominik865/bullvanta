@@ -27,3 +27,12 @@ def test_analytics_handles_no_closed_trades():
     assert result["closed"] == 0
     assert result["profit_factor"] is None
     assert result["expectancy"] == Decimal("0")
+
+
+def test_drawdown_uses_close_time_not_input_order():
+    result = summarize_closed_trades([
+        {"status": "closed", "pnl": "20", "closed_at": "2026-02-02T00:00:00Z"},
+        {"status": "closed", "pnl": "-40", "closed_at": "2026-02-01T00:00:00Z"},
+        {"status": "closed", "pnl": "100", "closed_at": "2026-01-31T00:00:00Z"},
+    ])
+    assert result["max_drawdown"] == Decimal("40")
