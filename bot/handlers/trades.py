@@ -1,10 +1,12 @@
 """Trade entry, journal, close-trade and statistics Telegram workflows."""
 import asyncio
+import csv
+from io import StringIO, BytesIO
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 from pydantic import ValidationError
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, InputFile
 from telegram.ext import ContextTypes, ConversationHandler
 
 from trading.models import TradeInput
@@ -284,3 +286,31 @@ async def note_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text(str(exc))
     except Exception:
         await update.effective_message.reply_text("I couldn't update those notes. Please check the database connection.")
+
+
+
+async def export_trades_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Send the requesting user's trade history as a CSV file."""
+    if not update.effective_message:
+        return
+    try:
+        trades = await asyncio.to_thread(list_trades, update.effective_user, 1000)
+        if not trades:
+            await update.effective_message.reply_text("Your journal is empty. Add a trade before exporting.")
+            return
+        columns = [
+            "id", "symbol", "side", "status", "entry_price", "exit_price",
+            "quantity", "risk_amount", "pnl", "r_multiple", "opened_at",
+            "closed_at", "notes",
+        ]
+        text_buffer = StringIO()
+        writer = csv.DictWriter(text_buffer, fieldnames=columns, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(trades)
+        file_buffer = BytesIO(text_buffer.getvalue().encode("utf-8-sig"))
+        await update.effective_message.reply_document(
+            document=InputFile(file_buffer, filename="bullvanta_trades.csv"),
+            caption="🐂 Your private BullVanta trade export.",
+        )
+    except Exception:
+        await update.effective_message.reply_text("I couldn't export your journal. Please try again.")
