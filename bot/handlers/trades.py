@@ -122,6 +122,8 @@ async def show_statistics(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def close_trade_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.callback_query:
+        await update.callback_query.answer()
     try:
         trades = await __import__("asyncio").to_thread(list_trades, update.effective_user, 30)
         opened = [t for t in trades if t.get("status") == "open"]
