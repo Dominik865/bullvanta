@@ -6,7 +6,11 @@ from bot.keyboards import main_menu
 from bot.handlers.trades import show_journal, show_statistics, calendar_command
 from database.repository import ensure_profile
 
-WELCOME = "🐂 *WELCOME TO BULLVANTA 2.0*\n\nYour trading workspace for disciplined trade tracking.\n\nChoose an option below to get started."
+WELCOME = "🐂 *WELCOME TO BULLVANTA 2.0*
+
+Your trading workspace for disciplined trade tracking.
+
+Choose an option below to get started."
 HELP_TEXT = """*BULLVANTA HELP*
 
 /start — Open the main menu
@@ -17,7 +21,9 @@ HELP_TEXT = """*BULLVANTA HELP*
 /export — Download your private trade history as CSV
 /calendar — Show this month's trading activity
 /calendar YYYY-MM — Show a selected month
-/admin — Open protected admin tools\n/admin_users — List latest users (admin only)\n/admin_trades — List latest trades (admin only)
+/admin — Open protected admin tools
+/admin_users — List latest users (admin only)
+/admin_trades — List latest trades (admin only)
 
 Never send passwords, API secrets or exchange keys to the bot."""
 
@@ -56,12 +62,19 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         await show_statistics(update, context)
     elif query.data == "dashboard":
         await show_statistics(update, context)
-    elif query.data == "calendar":\n        await calendar_command(update, context)\n    elif query.data == "profile":
+    elif query.data == "calendar":
+        await calendar_command(update, context)
+    elif query.data == "profile":
         try:
             profile = await asyncio.to_thread(ensure_profile, update.effective_user)
             name = profile.get("display_name") or "Trader"
             username = ("@" + profile["username"]) if profile.get("username") else "Not set"
-            await query.edit_message_text(f"👤 *YOUR PROFILE*\n\nName: {name}\nUsername: {username}\nAccount: Telegram connected\nVisibility: Private by default",
+            await query.edit_message_text(f"👤 *YOUR PROFILE*
+
+Name: {name}
+Username: {username}
+Account: Telegram connected
+Visibility: Private by default",
                 parse_mode="Markdown", reply_markup=main_menu())
         except Exception:
             await query.edit_message_text("I couldn't load your profile. Please check the database setup.", reply_markup=main_menu())
