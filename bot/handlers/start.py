@@ -8,7 +8,7 @@ from database.repository import ensure_profile
 
 WELCOME = "🐂 *WELCOME TO BULLVANTA 2.0*\n\nYour trading workspace for disciplined trade tracking.\n\nChoose an option below to get started."
 HELP_TEXT = "*BULLVANTA HELP*\n\n/start — Open the main menu\n/help — Show this help\n/id — Show your Telegram numeric ID\n/cancel — Cancel an active entry\n/note TRADE_UUID text — Add or update trade notes
-/export — Download your private trade history as CSV\n/admin — Open protected admin tools\n\nNever send passwords, API secrets or exchange keys to the bot."
+/export — Download your private trade history as CSV\n/calendar — Show this month’s trading activity\n/calendar YYYY-MM — Show a selected month\n/admin — Open protected admin tools\n\nNever send passwords, API secrets or exchange keys to the bot."
 
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
