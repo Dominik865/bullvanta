@@ -2,12 +2,8 @@
 import logging
 
 from telegram.ext import (
-    Application,
-    CallbackQueryHandler,
-    CommandHandler,
-    ConversationHandler,
-    MessageHandler,
-    filters,
+    Application, CallbackQueryHandler, CommandHandler, ConversationHandler,
+    MessageHandler, filters,
 )
 
 from bot.config import get_settings
@@ -17,7 +13,8 @@ from bot.handlers.trades import (
     SYMBOL, SIDE, ENTRY, QUANTITY, RISK,
     add_trade_start, symbol_step, side_step, entry_step, quantity_step, risk_step,
     cancel_trade, show_journal, show_statistics, close_trade_start, close_pick,
-    close_price, note_command,
+    close_price, note_command, delete_trade_start, delete_pick, delete_confirm,
+    delete_cancel,
 )
 
 logging.basicConfig(
@@ -56,6 +53,10 @@ def build_application() -> Application:
 
     app.add_handler(add_trade_flow)
     app.add_handler(close_trade_flow)
+    app.add_handler(CallbackQueryHandler(delete_trade_start, pattern="^delete_trade$"))
+    app.add_handler(CallbackQueryHandler(delete_pick, pattern="^delete_pick:"))
+    app.add_handler(CallbackQueryHandler(delete_confirm, pattern="^delete_confirm$"))
+    app.add_handler(CallbackQueryHandler(delete_cancel, pattern="^delete_cancel$"))
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("id", id_command))
