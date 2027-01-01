@@ -39,18 +39,23 @@ def list_trades(user, limit: int = 20) -> list[dict]:
 
 
 def performance_summary(user) -> dict:
+    from trading.analytics import summarize_closed_trades
+
     trades = list_trades(user, limit=1000)
-    closed = [t for t in trades if t.get("status") == "closed" and t.get("pnl") is not None]
-    wins = [t for t in closed if Decimal(str(t["pnl"])) > 0]
-    losses = [t for t in closed if Decimal(str(t["pnl"])) < 0]
-    total = sum((Decimal(str(t["pnl"])) for t in closed), Decimal("0"))
-    r_values = [Decimal(str(t["r_multiple"])) for t in closed if t.get("r_multiple") is not None]
+    summary = summarize_closed_trades(trades)
     return {
-        "total": total, "closed": len(closed),
+        "total": summary["total_pnl"],
+        "closed": summary["closed"],
         "open": sum(t.get("status") == "open" for t in trades),
-        "wins": len(wins), "losses": len(losses),
-        "win_rate": (len(wins) / len(closed) * 100) if closed else 0,
-        "total_r": sum(r_values, Decimal("0")),
+        "wins": summary["wins"],
+        "losses": summary["losses"],
+        "win_rate": float(summary["win_rate"]),
+        "total_r": summary["total_r"],
+        "profit_factor": summary["profit_factor"],
+        "expectancy": summary["expectancy"],
+        "max_drawdown": summary["max_drawdown"],
+        "average_win": summary["average_win"],
+        "average_loss": summary["average_loss"],
     }
 
 
