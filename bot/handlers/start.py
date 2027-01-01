@@ -3,7 +3,7 @@ import asyncio
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from bot.keyboards import main_menu
-from bot.handlers.trades import show_journal, show_statistics
+from bot.handlers.trades import show_journal, show_statistics, calendar_command
 from database.repository import ensure_profile
 
 WELCOME = "🐂 *WELCOME TO BULLVANTA 2.0*\n\nYour trading workspace for disciplined trade tracking.\n\nChoose an option below to get started."
@@ -17,7 +17,7 @@ HELP_TEXT = """*BULLVANTA HELP*
 /export — Download your private trade history as CSV
 /calendar — Show this month's trading activity
 /calendar YYYY-MM — Show a selected month
-/admin — Open protected admin tools
+/admin — Open protected admin tools\n/admin_users — List latest users (admin only)\n/admin_trades — List latest trades (admin only)
 
 Never send passwords, API secrets or exchange keys to the bot."""
 
@@ -56,7 +56,7 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         await show_statistics(update, context)
     elif query.data == "dashboard":
         await show_statistics(update, context)
-    elif query.data == "profile":
+    elif query.data == "calendar":\n        await calendar_command(update, context)\n    elif query.data == "profile":
         try:
             profile = await asyncio.to_thread(ensure_profile, update.effective_user)
             name = profile.get("display_name") or "Trader"
