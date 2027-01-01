@@ -48,7 +48,10 @@ def _currency_stats(items: list[dict[str, Any]]) -> dict[str, Any]:
     peak = 0.0
     running = 0.0
     max_drawdown = 0.0
-    # Drawdown requires a reliable close-time sequence; undated trades remain in P&L\n    # totals but are excluded from the drawdown path.\n    dated_items = [item for item in items if item["closed_at"] is not None]\n    for item in sorted(dated_items, key=lambda row: row["closed_at"]):
+    # Drawdown requires a reliable close-time sequence; undated trades remain in P&L
+    # totals but are excluded from the drawdown path.
+    dated_items = [item for item in items if item["closed_at"] is not None]
+    for item in sorted(dated_items, key=lambda row: row["closed_at"]):
         running += item["pnl"]
         peak = max(peak, running)
         max_drawdown = max(max_drawdown, peak - running)
