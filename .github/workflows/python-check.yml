@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 jobs:
-  syntax:
+  syntax-and-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,4 +15,6 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile Python files
-        run: python -m compileall -q bullvanta.py render_main.py
+        run: python -m compileall -q bullvanta.py render_main.py trade_parser.py
+      - name: Run parser tests
+        run: python -m unittest discover -s tests -v
