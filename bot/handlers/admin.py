@@ -13,10 +13,8 @@ async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         await message.reply_text("⛔ This command is restricted to BullVanta administrators.")
         return
     await message.reply_text(
-        "🐂 BULLVANTA ADMIN
-
-"
-        "Access check: passed.
-"
-        "Admin management tools will be enabled in the administration stage."
+        "🐂 BULLVANTA ADMIN\n\n"
+        "Access check: passed.\n"
+        "Current stage: foundation.\n\n"
+        "Admin dashboard, user moderation, reports and broadcast tools are not enabled yet."
     )
