@@ -393,6 +393,14 @@ async def receive_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "Please check the details before confirming."
         )
 
+        edit_keyboard = [
+            [InlineKeyboardButton("✏️ Symbol", callback_data="edit_trade_field:symbol"),
+             InlineKeyboardButton("✏️ Direction", callback_data="edit_trade_field:direction")],
+            [InlineKeyboardButton("✏️ Entry", callback_data="edit_trade_field:entry_price"),
+             InlineKeyboardButton("✏️ Exit", callback_data="edit_trade_field:exit_price"),
+             InlineKeyboardButton("✏️ P/L", callback_data="edit_trade_field:pnl_amount")],
+        ]
+
         # STATUS MUST BE CHOSEN BY THE USER WHEN OCR CANNOT PROVE IT.
         if trade.get("needs_status_confirmation"):
             keyboard = [
@@ -411,6 +419,13 @@ async def receive_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 InlineKeyboardButton("✅ CONFIRM", callback_data="confirm_trade"),
                 InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade"),
             ]]
+
+        keyboard.extend(edit_keyboard)
+        keyboard.append([InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade")])
+        keyboard = [row for row in keyboard if not (
+            len(row) == 1 and row[0].callback_data == "cancel_trade"
+        )]
+        keyboard.append([InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade")])
 
         # SEND TRADE PREVIEW
         preview_message = await update.message.reply_text(
@@ -569,6 +584,28 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         return
 
+    # EDIT A DETECTED FIELD BEFORE SAVING.
+    if query.data.startswith("edit_trade_field:"):
+        field = query.data.split(":", 1)[1]
+        allowed = {"symbol", "direction", "entry_price", "exit_price", "pnl_amount"}
+        if field not in allowed:
+            await query.answer("That field cannot be edited.", show_alert=True)
+            return
+        context.user_data["pending_trade_edit_field"] = field
+        labels = {
+            "symbol": "symbol (e.g. XAUUSD or BTCUSDT)",
+            "direction": "direction (BUY or SELL)",
+            "entry_price": "entry price (number only)",
+            "exit_price": "exit price (number only; send 0 to clear)",
+            "pnl_amount": "profit/loss (number only; negative values are allowed; send 0 to clear)",
+        }
+        await query.message.reply_text(
+            f"✏️ EDIT {field.replace('_', ' ').upper()}\n\n"
+            f"Send the new {labels[field]}.",
+            reply_markup=ForceReply(selective=True)
+        )
+        return
+
     # USER-SELECTED STATUS FOR AMBIGUOUS SCREENSHOTS
     if query.data in ("status_open", "status_closed"):
         selected_status = "open" if query.data == "status_open" else "closed"
@@ -592,10 +629,15 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"📌 Status: {selected_status.upper()}\n\n"
             "Please check the details before confirming."
         )
-        keyboard = [[
-            InlineKeyboardButton("✅ CONFIRM", callback_data="confirm_trade"),
-            InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade"),
-        ]]
+        keyboard = [
+            [InlineKeyboardButton("✏️ Symbol", callback_data="edit_trade_field:symbol"),
+             InlineKeyboardButton("✏️ Direction", callback_data="edit_trade_field:direction")],
+            [InlineKeyboardButton("✏️ Entry", callback_data="edit_trade_field:entry_price"),
+             InlineKeyboardButton("✏️ Exit", callback_data="edit_trade_field:exit_price"),
+             InlineKeyboardButton("✏️ P/L", callback_data="edit_trade_field:pnl_amount")],
+            [InlineKeyboardButton("✅ CONFIRM", callback_data="confirm_trade"),
+             InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade")],
+        ]
         await query.edit_message_text(
             preview,
             reply_markup=InlineKeyboardMarkup(keyboard)
@@ -2382,7 +2424,79 @@ async def update_call(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def menu_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle call-update replies and supported reply-keyboard labels."""
+    """Handle trade-review edits, call-update replies and menu labels."""
+    pending_trade = context.user_data.get("pending_trade")
+    edit_field = context.user_data.get("pending_trade_edit_field")
+    if edit_field and pending_trade:
+        if pending_trade.get("telegram_user_id") != update.effective_user.id:
+            await update.message.reply_text("⛔ This trade review does not belong to you.")
+            return
+        if pending_trade.get("telegram_chat_id") != update.effective_chat.id:
+            await update.message.reply_text("Please edit the trade in the chat where you uploaded it.")
+            return
+        raw_value = (update.message.text or "").strip()
+        if edit_field == "symbol":
+            value = raw_value.upper()
+            if not re.fullmatch(r"[A-Z0-9._-]{2,20}", value):
+                await update.message.reply_text("Please enter a valid symbol, such as XAUUSD or BTCUSDT.")
+                return
+        elif edit_field == "direction":
+            value = raw_value.lower()
+            if value not in ("buy", "sell", "long", "short"):
+                await update.message.reply_text("Please enter BUY or SELL.")
+                return
+            value = {"long": "buy", "short": "sell"}.get(value, value)
+        elif edit_field in {"entry_price", "exit_price", "pnl_amount"}:
+            if raw_value == "0" and edit_field in {"exit_price", "pnl_amount"}:
+                value = None
+            else:
+                value = clean_number(raw_value)
+                if value is None or (edit_field != "pnl_amount" and value <= 0):
+                    await update.message.reply_text("Please enter a valid number greater than zero.")
+                    return
+        else:
+            context.user_data.pop("pending_trade_edit_field", None)
+            await update.message.reply_text("That field cannot be edited.")
+            return
+
+        pending_trade[edit_field] = value
+        if edit_field == "pnl_amount" and pending_trade.get("trade_status") == "closed":
+            pending_trade["outcome"] = (
+                "win" if value is not None and value > 0
+                else "loss" if value is not None and value < 0
+                else "breakeven" if value is not None else None
+            )
+        context.user_data.pop("pending_trade_edit_field", None)
+        entry, exit_price, pnl = (
+            pending_trade.get("entry_price"),
+            pending_trade.get("exit_price"),
+            pending_trade.get("pnl_amount")
+        )
+        preview = (
+            "🐂 BULLVANTA TRADE REVIEW\n\n"
+            f"📊 Symbol: {pending_trade.get('symbol') or 'Not detected'}\n"
+            f"📈 Direction: {pending_trade.get('direction', 'Not detected').upper()}\n"
+            f"📍 Entry Price: {entry if entry is not None else 'Not detected'}\n"
+            f"🎯 Exit Price: {exit_price if exit_price is not None else 'Not detected'}\n"
+            f"💰 Profit/Loss: {pnl if pnl is not None else 'Not detected'}\n"
+            f"📌 Status: {pending_trade.get('trade_status', 'open').upper()}\n\n"
+            "Review the details, make more edits, or confirm."
+        )
+        keyboard = [
+            [InlineKeyboardButton("✏️ Symbol", callback_data="edit_trade_field:symbol"),
+             InlineKeyboardButton("✏️ Direction", callback_data="edit_trade_field:direction")],
+            [InlineKeyboardButton("✏️ Entry", callback_data="edit_trade_field:entry_price"),
+             InlineKeyboardButton("✏️ Exit", callback_data="edit_trade_field:exit_price"),
+             InlineKeyboardButton("✏️ P/L", callback_data="edit_trade_field:pnl_amount")],
+            [InlineKeyboardButton("✅ CONFIRM", callback_data="confirm_trade"),
+             InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade")],
+        ]
+        review_message = await update.message.reply_text(
+            preview, reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+        pending_trade["confirmation_message_id"] = review_message.message_id
+        return
+
     if context.user_data.get("pending_call_publish"):
         values = (update.message.text or "").strip().split()
         if len(values) < 6:
@@ -2561,7 +2675,7 @@ async def start_bot():
     application.add_handler(
         CallbackQueryHandler(
             button_handler,
-            pattern=r"^(confirm_trade|cancel_trade|status_open|status_closed)$"
+            pattern=r"^(confirm_trade|cancel_trade|status_open|status_closed|edit_trade_field:(symbol|direction|entry_price|exit_price|pnl_amount))$"
         )
     )
 
