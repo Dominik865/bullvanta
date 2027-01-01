@@ -21,7 +21,7 @@ def trade_activity_date(trade: dict[str, Any]) -> date | None:
     """Use close date for closed trades, open date for open trades, then creation date."""
     status = str(trade.get("trade_status") or "").lower()
     preferred = trade.get("closed_at") if status == "closed" else trade.get("opened_at")
-    return _parse_date(preferred) or _parse_date(trade.get("created_at"))
+    return _parse_date(preferred) or _parse_date(trade.get("opened_at")) or _parse_date(trade.get("created_at"))
 
 
 def _amount(value: Any) -> float | None:
