@@ -9,6 +9,7 @@ Clean rebuild of the Telegram trading journal and community platform. The legacy
 - Input validation for symbols, positive finite numeric values and trade dates
 - Private journal list (latest 15 trades), including full trade IDs
 - Close an open trade by selecting it and entering an exit price
+- Delete a selected trade only after an explicit confirmation; deletion is scoped to the owner
 - Owner-scoped trade notes through `/note TRADE_UUID your note text`
 - Basic realised gross P/L, win rate and R-multiple summary
 - Admin command gate based on configured Telegram numeric IDs
