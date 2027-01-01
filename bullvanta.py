@@ -1317,7 +1317,7 @@ async def profile(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"🏆 Wins: {wins}\n"
             f"❌ Losses: {losses}\n"
             f"⚖️ Breakeven: {breakeven}\n"
-            f"📈 Win Rate: {win_rate:.2f}%\n"
+            f"📈 Win Rate: {win_rate_display}\n"
             f"💰 Total P&L: {pnl_display}"
         )
 
