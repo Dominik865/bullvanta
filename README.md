@@ -2,12 +2,24 @@
 
 Clean rebuild of the Telegram trading journal and community platform. The legacy implementation on `main` is untouched.
 
-## Planned capabilities
-- Telegram bot and Mini App workspace
-- Trade journal, history, calendar and performance analytics
+## Implemented in this branch
+- Telegram bot entry point, welcome menu, help and Telegram ID command
+- Telegram-first profile creation (requires the new database schema)
+- Private trade creation workflow: symbol, side, entry, quantity and risk amount
+- Private journal list (latest 15 trades)
+- Close an open trade by selecting it and entering an exit price
+- Basic realised gross P/L, win rate and R-multiple summary
+- Admin command gate based on configured Telegram numeric IDs
+- Automated unit tests and GitHub Actions workflow
+
+## Planned next
+- Edit/delete trades, richer filters and trade notes
+- Broker-aware contract-size and fee/swap calculations
+- Trading calendar and detailed analytics
 - Screenshot OCR with user confirmation
 - Shareable profit cards
-- Trader profiles, opt-in leaderboard and protected admin tools
+- Trader profiles, opt-in leaderboard and full admin tools
+- Telegram Mini App / web dashboard
 
 ## Architecture
 Python Telegram bot, Supabase Postgres, and a separately deployed web Mini App. The Mini App is planned and is not deployed in this foundation.
@@ -21,6 +33,8 @@ Python Telegram bot, Supabase Postgres, and a separately deployed web Mini App. 
 
 Never commit `.env`. Keep the Supabase secret key and Telegram token server-side only.
 
-`database/schema.sql` is an initial proposal for a NEW empty database. It has not been run. Do not apply it to the legacy database without explicit approval and backup.
+## Database safety
+`database/schema.sql` is an initial proposal for a NEW empty BullVanta Supabase project. It has not been run. Do not apply it to the legacy database. The bot uses a server-side Supabase secret key, so every repository operation must derive the profile from the verified Telegram sender and scope trade queries by that profile. Never accept a client-supplied owner ID.
 
-Build stages: foundation; user onboarding and trade CRUD; journal/analytics; OCR; profit cards; Mini App; admin/leaderboard; deployment. Later-stage features are planned, not implemented yet.
+## Calculation limitation
+The current gross P/L calculation is `(exit - entry) × quantity` for long trades (reversed for shorts). It does not yet apply broker contract size, commissions, swaps, spread or currency conversion. Enter quantity in the same underlying units expected by that formula; do not assume an MT5 lot is equivalent to one unit. Broker-aware sizing is a required next stage before relying on P/L for live-account reporting.
