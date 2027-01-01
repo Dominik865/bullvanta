@@ -109,18 +109,20 @@ def delete_trade(user, trade_id: str) -> None:
 
 
 def admin_overview() -> dict:
-    """Return aggregate counts for the protected Telegram admin dashboard."""
+    """Return exact aggregate counts for the protected Telegram admin dashboard."""
     client = get_supabase_client()
     profiles = client.table("profiles").select("id", count="exact").limit(1).execute()
-    trades = client.table("trades").select("id,status", count="exact").limit(10000).execute()
-    rows = trades.data or []
+    trades = client.table("trades").select("id", count="exact").limit(1).execute()
+    open_trades = (client.table("trades").select("id", count="exact")
+                   .eq("status", "open").limit(1).execute())
+    closed_trades = (client.table("trades").select("id", count="exact")
+                     .eq("status", "closed").limit(1).execute())
     return {
-        "profiles": profiles.count if profiles.count is not None else 0,
-        "trades": trades.count if trades.count is not None else len(rows),
-        "open_trades": sum(row.get("status") == "open" for row in rows),
-        "closed_trades": sum(row.get("status") == "closed" for row in rows),
+        "profiles": profiles.count or 0,
+        "trades": trades.count or 0,
+        "open_trades": open_trades.count or 0,
+        "closed_trades": closed_trades.count or 0,
     }
-
 
 def admin_list_users(limit: int = 20) -> list[dict]:
     safe_limit = max(1, min(int(limit), 100))
