@@ -421,11 +421,6 @@ async def receive_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ]]
 
         keyboard.extend(edit_keyboard)
-        keyboard.append([InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade")])
-        keyboard = [row for row in keyboard if not (
-            len(row) == 1 and row[0].callback_data == "cancel_trade"
-        )]
-        keyboard.append([InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade")])
 
         # SEND TRADE PREVIEW
         preview_message = await update.message.reply_text(
@@ -2482,15 +2477,27 @@ async def menu_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"📌 Status: {pending_trade.get('trade_status', 'open').upper()}\n\n"
             "Review the details, make more edits, or confirm."
         )
-        keyboard = [
+        edit_rows = [
             [InlineKeyboardButton("✏️ Symbol", callback_data="edit_trade_field:symbol"),
              InlineKeyboardButton("✏️ Direction", callback_data="edit_trade_field:direction")],
             [InlineKeyboardButton("✏️ Entry", callback_data="edit_trade_field:entry_price"),
              InlineKeyboardButton("✏️ Exit", callback_data="edit_trade_field:exit_price"),
              InlineKeyboardButton("✏️ P/L", callback_data="edit_trade_field:pnl_amount")],
-            [InlineKeyboardButton("✅ CONFIRM", callback_data="confirm_trade"),
-             InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade")],
         ]
+        if pending_trade.get("needs_status_confirmation"):
+            keyboard = [
+                [InlineKeyboardButton("🟢 OPEN", callback_data="status_open"),
+                 InlineKeyboardButton("🔒 CLOSED", callback_data="status_closed")],
+                *edit_rows,
+                [InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade")],
+            ]
+            preview += "\\n\\n⚠️ Choose whether this trade is OPEN or CLOSED before confirming."
+        else:
+            keyboard = [
+                *edit_rows,
+                [InlineKeyboardButton("✅ CONFIRM", callback_data="confirm_trade"),
+                 InlineKeyboardButton("❌ CANCEL", callback_data="cancel_trade")],
+            ]
         review_message = await update.message.reply_text(
             preview, reply_markup=InlineKeyboardMarkup(keyboard)
         )
